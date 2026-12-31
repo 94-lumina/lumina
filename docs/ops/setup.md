@@ -43,6 +43,24 @@ Run the smallest measurement that can see the change; do not run a longer one un
 Vietnamese: `bench.full` with `--language vi`. The long acceptance run of 600 clips is in
 [rust-acceptance](../architecture/rust-acceptance.md).
 
+## Release the models
+
+Only when the owner asks. A release is never overwritten; the next one is `models-v<n>`.
+
+1. Put the models in `models/`, then update `RELEASE` and `SHA256` in `fetch_models.py`,
+   `NOTICE.md` and the figures in [training](../architecture/training.md).
+2. Run the tests above and `bench.full` for each new recognizer; commit and push.
+3. Attach the three models, `LICENSE-Apache-2.0.txt` and `NOTICE.md`. Title: `Models v<n>`.
+4. Download into an empty folder with `fetch_models.fetch` to check the sums.
+
+Every description has this shape; only the "Changes" sentence differs:
+
+    The models `fetch_models.py` downloads: PP-OCRv5 text detector, English and Vietnamese subtitle recognizers.
+
+    Changes: <what differs from the release before>.
+
+    They are under the Apache License 2.0; see NOTICE.md for their sources and the changes made.
+
 ## Try the capture on a window
 
 From `rust/`:
