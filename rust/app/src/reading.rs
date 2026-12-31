@@ -9,7 +9,7 @@ use std::{
 };
 
 use lumina_capture::{Capture, Viewer};
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::{
     ocr::{
         engine::{Models, OpenVino},

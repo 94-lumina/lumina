@@ -1,4 +1,4 @@
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 
 use super::{format::tests::sample, *};
 

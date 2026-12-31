@@ -2,10 +2,13 @@ Status: done 2027-01-01; both models in use by the app (release `models-v2`).
 
 # Trained subtitle recognizer
 
-`models/subtitle_rec_en.onnx` is `en_PP-OCRv5_rec_mobile` with every weight trained further.
+`models/subtitle_rec_en.onnx` and `subtitle_rec_vi.onnx` are PP-OCRv5 mobile recognizers with
+every weight trained further (their sources: [languages](languages.md)).
 Inference runs on the CPU only. Training may use the graphics card (`--device cuda`).
 
 ## How it was made
+
+The first training, of the English recognizer:
 
 - 220,695 line images rendered by the generator, prepared exactly as at run time, single
   frames and averaged ones, plus scenery without text. 44,259 use the benchmark's look;
@@ -49,7 +52,7 @@ before it (the generator had only commas inside a line) and was not used.
 The first training had no `( )`, `$`, `&` and other signs, so the model unlearned them.
 `--signs` puts them into the training sentences only (`training/signs.py`). Both dashes are
 drawn and the label always has the short one, so the model writes only that. `--language vi`
-writes Vietnamese with fonts that have every letter (`training/vietnamese.py`).
+writes Vietnamese with fonts that have every letter (`languages/vi.py`).
 
     python -m training.data train_env/signs_val 2410000000 600 --wide train_env/fonts --signs
     python -m training.data train_env/signs 2400000000 12000 --wide train_env/fonts --signs
@@ -70,10 +73,10 @@ Drawn lines read exactly (`training.evaluate`), before and after this training:
 | | English | Vietnamese |
 |---|---|---|
 | with brackets (120) | 0 → 119 | 113 → 120 |
-| with other signs (168) | 29 → 162 | 126 → 149 |
+| with other signs (168) | 29 → 162 | 115 → 162 |
 | plain words (500) | 493 → 493 | 443 → 475 |
 
-The English "after" figures include the lone-`l` rule of [rust-ocr](rust-ocr.md).
+Each language is measured on sentences of its own. The English "after" figures include the lone-`l` rule of [rust-ocr](rust-ocr.md).
 
 ## Fonts
 
@@ -98,9 +101,9 @@ Separate environment in `train_env/venv`: install `training/requirements.txt` (`
 not needed).
 
 Lines are prepared and read by the Rust core (`bench/rust_core.py`, built by cargo), so
-`.venv` must exist too: the OpenVINO libraries come from it. The shipped recognizer is
-taken from `rapidocr`'s models, which it fetches when first asked for it (not tried in a
-new environment):
+`.venv` must exist too: the OpenVINO libraries come from it. Without `--base`, training starts
+from PaddleOCR's English recognizer in `rapidocr`'s models, which `rapidocr` fetches when first
+asked for it (not tried in a new environment):
 
     python -c "from rapidocr import RapidOCR, LangRec, OCRVersion; RapidOCR(params={'Rec.lang_type': LangRec.EN, 'Rec.ocr_version': OCRVersion.PPOCRV5})"
 
@@ -111,7 +114,8 @@ new environment):
     python -m training.finetune <train> train_env/full/val <out> --epochs 2 --device cuda
 
 `<train>` is a folder whose `labels.tsv` lists lines of several folders by relative path.
-To continue from earlier weights, start `<out>` with a `state.pt` holding them.
+To continue from earlier weights, start `<out>` with a `state.pt` holding them. Then:
+
     python -m training.evaluate <out>/recognizer.onnx --val train_env/full/val
     python -m pytest -q training
 

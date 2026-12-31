@@ -4,7 +4,7 @@ use iced::{
     widget::{button, checkbox, column, container, pick_list, row, scrollable, space, text},
     Element, Fill,
 };
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::profiles::{Align, Overlay};
 
 use super::{control, icon, PAUSE, PLAY};
@@ -26,7 +26,11 @@ pub(super) const FULL_SCREEN: &str = "Game đang ở fullscreen nên bong bóng 
 
 /// The choice of which subtitles are read; the one in use stands out.
 fn languages<'a>(chosen: Language) -> Element<'a, Message> {
-    let choice = |language: Language, label| {
+    let choice = |language: Language| {
+        let label = match language {
+            Language::English => "Tiếng Anh",
+            Language::Vietnamese => "Tiếng Việt",
+        };
         button(text(label))
             .on_press(Message::Language(language))
             .padding(style::CONTROL)
@@ -35,15 +39,13 @@ fn languages<'a>(chosen: Language) -> Element<'a, Message> {
             } else {
                 style::plain
             })
+            .into()
     };
-    row![
-        text("Phụ đề trong game").width(Fill),
-        choice(Language::English, "Tiếng Anh"),
-        choice(Language::Vietnamese, "Tiếng Việt"),
-    ]
-    .spacing(8)
-    .align_y(iced::Center)
-    .into()
+    let label = text("Phụ đề trong game").width(Fill);
+    iced::widget::Row::with_children(std::iter::once(label.into()).chain(Language::ALL.map(choice)))
+        .spacing(8)
+        .align_y(iced::Center)
+        .into()
 }
 
 /// The choice of how many threads read; the one in use stands out.

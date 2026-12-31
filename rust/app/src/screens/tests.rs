@@ -4,7 +4,7 @@ use iced::{mouse, Event, Point, Size};
 use iced_test::Simulator;
 use lumina_core::profiles::{Align, Overlay};
 
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 
 use super::{view, Id, DELETE, NEW, PAUSE, PICTURE, PLAY};
 use crate::{

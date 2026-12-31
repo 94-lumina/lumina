@@ -6,7 +6,7 @@ use super::{
     mask::{average, same_mask, strokes, text_mask, Mask, MASK_WIDTH},
     tracker::{Kind, Record, Timing, Tracker},
 };
-use crate::ocr::Language;
+use crate::language::Language;
 use crate::{
     image::{dilate_5x5, Bgr},
     ocr::{reader::TextReader, Quad},

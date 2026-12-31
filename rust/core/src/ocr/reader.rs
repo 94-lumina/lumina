@@ -1,11 +1,11 @@
 //! The lines of a picture, with their confidence.
 
-use super::Language;
 use super::{
     boxes,
     engine::{Models, OpenVino},
     recognize, text, Quad,
 };
+use crate::language::Language;
 use crate::{
     image::{warp_crop, Bgr},
     Result,
@@ -71,7 +71,7 @@ impl<E: Engines> Reader<E> {
         if let Some(keep) = keep {
             found.retain(|quad| keep(quad));
         }
-        let english = self.engines.language() == Language::English;
+        let language = self.engines.language();
         let mut lines = Vec::new();
         for quad in boxes::reading_order(boxes::join_words(found)) {
             let (heard, score) = self.read_box(image, &quad)?;
@@ -79,11 +79,7 @@ impl<E: Engines> Reader<E> {
             if score >= MIN_SCORE && letters >= MIN_ALNUM_CHARS {
                 let [left, top, right, bottom] = boxes::extent(&quad);
                 lines.push(Line {
-                    text: if english {
-                        text::fix_lone_i(&text::fix_text(&heard))
-                    } else {
-                        text::fix_text(&heard)
-                    },
+                    text: language.repair(&heard),
                     score,
                     bounds: [
                         left.max(0.0) as usize,

@@ -11,12 +11,14 @@ from pathlib import Path
 
 import numpy as np
 
+from languages import LANGUAGES
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILT = ROOT / "rust" / "target" / "release" / "lumina_py.dll"
 MODULE = BUILT.parent / "python" / "lumina_py.pyd"
 PACKAGES = ROOT / ".venv" / "Lib" / "site-packages"
 DETECTOR = ROOT / "models" / "ch_PP-OCRv5_det_mobile.onnx"
-RECOGNIZER = ROOT / "models" / "subtitle_rec_en.onnx"
+RECOGNIZER = ROOT / "models" / LANGUAGES["en"].recognizer
 
 
 def build():

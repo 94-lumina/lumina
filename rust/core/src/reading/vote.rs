@@ -2,10 +2,8 @@
 
 use std::collections::HashSet;
 
-use unicode_normalization::{char::canonical_combining_class, UnicodeNormalization};
-
-use super::{dictionary::spells_better, similarity};
-use crate::ocr::Language;
+use super::similarity;
+use crate::language::Language;
 
 /// Readings of one text are at least this alike.
 const SAME_TEXT_RATIO: f64 = 0.85;
@@ -110,27 +108,11 @@ pub fn vote_text(readings: &[(String, f32)], language: Language) -> String {
         candidate.count >= 2 && candidate.text.strip_prefix("- ") == Some(winner.text)
     });
     winner = dashed.unwrap_or(winner);
-    // Vietnamese words are not in the English list, and their marks are part of them.
-    if language == Language::Vietnamese {
-        return winner.text.to_string();
-    }
-    // A misread word loses to a spelled one, even a rarer one, if that was seen twice.
-    let spelled = counts
+    let seen: Vec<_> = counts
         .iter()
-        .filter(|candidate| candidate.count >= 2 && spells_better(winner.text, candidate.text))
-        .reduce(|best, next| if next.count > best.count { next } else { best });
-    winner = spelled.unwrap_or(winner);
-    // An accent that only some readings have is noise; a real one is in all of them.
-    let plain: String = winner
-        .text
-        .nfd()
-        .filter(|&c| canonical_combining_class(c) == 0)
+        .map(|tally| (tally.text, tally.count))
         .collect();
-    if counts.iter().any(|tally| tally.text == plain) {
-        plain
-    } else {
-        winner.text.to_string()
-    }
+    language.settle(winner.text, &seen)
 }
 
 /// One text, how often it was read and how sure the best of those readings was.

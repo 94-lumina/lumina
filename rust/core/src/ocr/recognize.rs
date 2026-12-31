@@ -1,6 +1,5 @@
 //! What happens to a cropped line before the recognizer, and to its answer.
 
-use super::Language;
 use crate::image::{replicate_border, resize, Bgr, Filter};
 
 const LINE_HEIGHT: usize = 96;
@@ -92,16 +91,6 @@ pub fn characters(onnx: &[u8]) -> Option<Vec<String>> {
     None
 }
 
-/// What a model with these characters reads.
-pub fn language(characters: &[String]) -> Language {
-    // No model made for English has the letter.
-    if characters.iter().any(|c| c == "\u{1ec7}") {
-        Language::Vietnamese
-    } else {
-        Language::English
-    }
-}
-
 /// Greedy CTC decoding of `[steps, classes]` probabilities, as rapidocr does it.
 pub fn decode(probabilities: &[f32], characters: &[String]) -> (String, f32) {
     let round5 = |x: f64| (x * 1e5).round_ties_even() / 1e5;
@@ -165,19 +154,6 @@ fn varint(message: &mut &[u8]) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn only_a_vietnamese_model_has_a_letter_with_a_circumflex_and_a_dot() {
-        let chars = |list: &[&str]| list.iter().map(|c| c.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            super::language(&chars(&["a", "\u{ea}", "\u{1ec7}"])),
-            super::Language::Vietnamese
-        );
-        assert_eq!(
-            super::language(&chars(&["a", "\u{ea}", "\u{e9}"])),
-            super::Language::English
-        );
-    }
-
     use super::*;
 
     fn one_hot(indices: &[usize], classes: usize, value: f32) -> Vec<f32> {

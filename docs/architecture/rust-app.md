@@ -2,7 +2,8 @@ Status: done 2026-12-29; accepted by the owner.
 
 # The app: `rust/capture`, `rust/app`
 
-Reads a game window with the accepted core ([desktop](desktop.md)). Texts are Vietnamese.
+Reads a game window with the accepted core ([desktop](desktop.md)). The interface's texts are
+Vietnamese.
 
 ## First version
 
@@ -10,7 +11,7 @@ What the Python app, removed since, did with a window: choose it, up to two area
 with measurements, `result.txt`, the window shown before the models have loaded.
 
 **Later, only room is made now:** up to five areas; a hotkey that reads a temporary area
-while playing and translates it at once; the bubble and popup.
+while playing and translates it at once; the bubble and popup (built later, [bubble](bubble.md)).
 
 ## Layout (B, chosen by the owner)
 
@@ -125,5 +126,5 @@ Known limits:
   off the picture.
 - A drag the system cancels stays started until the next release. A profile that cannot be
   saved leaves the reader on the old areas until the next change.
-- History is kept by the interface and is empty after a restart.
+- History is kept in memory only and is empty after a restart.
 

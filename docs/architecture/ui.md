@@ -80,8 +80,6 @@ has a button that copies its text.
 
 - Whether the popup takes the focus when opened by F8 (the key is only read). If not:
   register the key too, or bring the popup up through the bubble's thread.
-- Not tried with a game, and not by clicks on the built app: the popup beside the bubble,
-  the tray, choosing a window from the list.
 
 ## Tests
 

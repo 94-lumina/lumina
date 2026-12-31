@@ -17,12 +17,11 @@ import cv2
 import numpy as np
 
 from bench import rust_core, synth
-from training import scenery, signs, vietnamese
+from languages import LANGUAGES
+from training import scenery, signs
 
 # Pictures per subtitle: single frames and averages, as the live reader takes both.
 VIEWS = 3
-# Whether clips may get the training-only backgrounds; set by widen().
-VARIED = False
 # Windows fonts that no training line may use, to measure how reading carries over.
 UNSEEN_FONTS = (
     "bahnschrift.ttf", "candara.ttf", "corbel.ttf", "consola.ttf", "framd.ttf", "lucon.ttf",
@@ -31,45 +30,53 @@ UNSEEN_FONTS = (
 )
 
 
-def widen(fonts):
-    """Render with the fonts of a folder as well, and with the training-only backgrounds."""
-    global VARIED
-    VARIED = True
-    # Many more than the benchmark has: the mark between them is easy to misread.
-    synth.TRAIT_SHARES["two sentences"] = 0.6
+def widened(fonts):
+    """(upright, bold, italic) fonts: the generator's own and those of a folder."""
     # Absolute: the generator reads a relative name as one of the Windows fonts.
     files = sorted(path for path in Path(fonts).resolve().iterdir() if path.suffix.lower() == ".ttf")
     italic = tuple(str(path) for path in files if "Italic" in path.name)
     bold = tuple(str(path) for path in files if "-Bold" in path.name and str(path) not in italic)
     upright = tuple(str(path) for path in files if str(path) not in italic + bold)
-    for name, added in (("FONT_FILES", upright), ("BOLD_FILES", bold), ("ITALIC_FILES", italic)):
-        known = getattr(synth, name)
-        setattr(synth, name, known + tuple(path for path in added if path not in known))
+    return tuple(
+        known + tuple(path for path in added if path not in known)
+        for known, added in (
+            (synth.FONT_FILES, upright), (synth.BOLD_FILES, bold), (synth.ITALIC_FILES, italic)
+        )
+    )
 
 
-def prepare(fonts=None, language="en", signs_wanted=False, unseen=False):
-    """Set the generator up for one kind of training lines; each worker process calls this."""
+def with_signs(rng, text, common):
+    """Put signs into most sentences."""
+    return signs.add_signs(rng, text, common) if rng.random() < signs.SHARE else text
+
+
+def recipe(fonts=None, language="en", signs_wanted=False, unseen=False):
+    """The generator's recipe for one kind of training lines."""
+    chosen = LANGUAGES[language]
+    files = (synth.FONT_FILES, synth.BOLD_FILES, synth.ITALIC_FILES)
+    shares = dict(synth.TRAIT_SHARES)
     if fonts:
-        widen(fonts)
-    if language == "vi":
-        vietnamese.speak()
-    if signs_wanted:
-        with_signs()
+        files = widened(fonts)
+        # Many more than the benchmark has: the mark between them is easy to misread.
+        shares["two sentences"] = 0.6
+    # An absolute font path stands for itself when joined.
+    files = [tuple(file for file in kind if chosen.writes(synth.FONT_DIR / file)) for kind in files]
     if unseen:
-        synth.FONT_FILES = synth.BOLD_FILES = synth.ITALIC_FILES = synth.installed(*UNSEEN_FONTS)
+        files = [synth.installed(*UNSEEN_FONTS)] * 3
+    return synth.Recipe(
+        *chosen.words(), *files, trait_shares=shares,
+        decorate=with_signs if signs_wanted else None, varied=bool(fonts),
+    )
 
 
-def with_signs():
-    """Put signs into most sentences the generator makes."""
-    make_text = synth.make_text
+def prepare(*settings):
+    """Each worker process calls this: the recipe of all the clips it will render."""
+    global RECIPE
+    RECIPE = recipe(*settings)
 
-    def signed(rng, traits):
-        text = make_text(rng, traits)
-        if rng.random() < signs.SHARE:
-            text = signs.add_signs(rng, text)
-        return text.upper() if "all caps" in traits else text
 
-    synth.make_text = signed
+# Set by prepare() in the processes that render.
+RECIPE = synth.ENGLISH
 
 
 def to_height(line):
@@ -115,10 +122,10 @@ def scenery_crop(clip, rng):
     return frame[top : top + height, left : left + width]
 
 
-def line_samples(seed):
+def line_samples(seed, recipe):
     """(prepared line, text) pairs of one generated clip."""
-    clip = synth.make_clip(seed)
-    if VARIED:
+    clip = synth.make_clip(seed, recipe)
+    if recipe.varied:
         clip = scenery.vary(clip, random.Random(seed + 2))
     rng = random.Random(seed + 1)
     empty = rust_core.prepare_line(scenery_crop(clip, rng))
@@ -144,7 +151,7 @@ def write_clip(job):
     folder, seed = job
     cv2.setNumThreads(1)
     rows = []
-    for number, (line, text) in enumerate(line_samples(seed)):
+    for number, (line, text) in enumerate(line_samples(seed, RECIPE)):
         name = f"{seed}_{number}.jpg"
         cv2.imwrite(str(folder / name), to_height(line), [cv2.IMWRITE_JPEG_QUALITY, 97])
         rows.append(f"{name}\t{text}")
@@ -158,7 +165,7 @@ def main(argv=None):
     parser.add_argument("clips", type=int)
     parser.add_argument("--processes", type=int, default=12)
     parser.add_argument("--wide", type=Path, help="folder of extra fonts")
-    parser.add_argument("--language", default="en", choices=("en", "vi"))
+    parser.add_argument("--language", default="en", choices=tuple(LANGUAGES))
     parser.add_argument("--signs", action="store_true", help="put signs into the sentences")
     parser.add_argument("--unseen", action="store_true", help="only fonts kept out of training")
     args = parser.parse_args(argv)

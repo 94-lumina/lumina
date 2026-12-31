@@ -6,7 +6,7 @@ printed only to reproduce a failure.
 Also reported: processor time outside picture rendering per second of clip (cores busy) and
 the peak memory of the process, the harness included.
 
-Usage: python -m bench.score [--count 60] [--seed N] [--sheet wrong.png]
+Usage: python -m bench.score [--language en|vi] [--count 60] [--seed N] [--sheet wrong.png]
 """
 import argparse
 import ctypes
@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 from bench import rust_core, synth
+from languages import LANGUAGES
 
 LATENCY_LIMIT = 2.0
 # Looks per second, as the app's.
@@ -139,6 +140,7 @@ def labels(clip):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Accuracy benchmark.")
+    parser.add_argument("--language", default="en", choices=tuple(LANGUAGES))
     parser.add_argument("--seed", type=int, help="repeat an earlier run")
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--sheet", help="save a picture of the clips that failed")
@@ -148,7 +150,10 @@ def main(argv=None):
         pin_to_cores(TWO_CORES)
 
     rust_core.build()
-    reader = rust_core.reader(threads=2)  # as the app's
+    language = LANGUAGES[args.language]
+    recipe = synth.recipe_for(language)
+    model = rust_core.ROOT / "models" / language.recognizer
+    reader = rust_core.reader(2, model)  # two threads, as the app's
     shown_ok = final_ok = expected = missing = 0
     latencies, failures = [], []
     cpu = seconds = 0.0
@@ -156,7 +161,7 @@ def main(argv=None):
     start = secrets.randbelow(10**9) if args.seed is None else args.seed
     print(f"run seed {start}")
     for seed in range(start, start + args.count):
-        clip = synth.make_clip(seed)
+        clip = synth.make_clip(seed, recipe)
         result = run_clip(clip, reader)
         cpu, seconds = cpu + result.cpu, seconds + result.seconds
         shown_ok += result.shown_ok

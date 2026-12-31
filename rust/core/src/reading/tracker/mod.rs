@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::vote::{continues, same_text, squash, vote_text};
-use crate::ocr::{text::bare_words, Language};
+use crate::{language::Language, ocr::text::bare_words};
 
 mod record;
 #[cfg(test)]

@@ -1,4 +1,4 @@
-Status: done 2026-12-29, accepted by the owner.
+Status: done 2026-12-29, accepted by the owner. The interface was a web view then ([ui](ui.md)).
 
 # The bubble and its popup
 
@@ -42,7 +42,7 @@ which are heavier and awkward to make see-through without taking focus.
 - The button is off until a window is watched. Minimising is an ordinary minimise (the owner
   found minimising a hidden way into the game). Closing the main window quits.
 - The game is gone when its window is destroyed or stays hidden for half a second.
-- **Bubble mode has no WebView2 process.** The reader goes on reading.
+- **Bubble mode has no interface window.** The reader goes on reading.
 - **Exclusive full screen** (see below): the button and the tray entry are off, with a line
   saying why, and a bubble already there hides while the game is so.
 - **Tray icon**, always: it opens the main window and quits. Without it a hidden bubble
@@ -90,7 +90,6 @@ into it, the main window comes back.
 
     rust/overlay  lumina-overlay: the layered window, its drawing, following the game
     rust/app      bubble mode, the popup window, tray icon, one instance, history
-    rust/ui       history comes from the app; two buttons in the popup
 
 `overlay` knows nothing of reading and, with `capture`, may use `unsafe`. It runs its own
 thread and message loop; it learns of focus and movement from `SetWinEventHook` outside the
@@ -101,8 +100,8 @@ game's process (nothing is injected).
     OverGame::set_status(Reading | Paused | Error)
     report(Clicked | Moved(Place) | Focus(Owner) | Gone | KeyPressed)
 
-**History moves into `rust/app`** (now in the interface, so closing the window would lose
-it): same limit of 500, a report of a known subtitle updates its row, a cleared one does
+**History is kept by `rust/app`**, not by a window, which would lose it on closing: limit of
+500, a report of a known subtitle updates its row, a cleared one does
 not come back. A new window asks for it, then listens.
 
 ## Spike results (2026-12-29)
@@ -113,7 +112,6 @@ A throwaway program, tried on made-up windows and by the owner on a game.
 |---|---|
 | A native non-activating window over the game | clicked and dragged; keyboard and controller still reach the game. In full screen a click minimises it |
 | Hiding and following | right on alt-tab, minimise and move. Over a game run as administrator the bubble works; F8 needs the same rights |
-| Closing the webview | its processes end, about 0.2 GB is given back; reopening takes under 1 s, so no hidden popup is kept |
 | Cost to the game | no frame rate loss noticed; the borderless game tried did not pause or mute while the popup had focus |
 
 In full screen the game was brought back once by Esc, later mostly not, by the app, the
@@ -124,26 +122,14 @@ Learned:
 
 - Close on lost focus only after the popup has had it once, else it closes while opening.
 - Drag from the message's cursor position, not the current one.
-- Destroying a webview window takes a moment: keep an own open flag.
 
 ## Built (2026-12-29)
 
 `rust/overlay` is the bubble, `rust/app/src/mode.rs` decides which of the main window, bubble
-and popup are up (tested alone), `ui.rs` carries that out. The paragraphs below were seen
-with the earlier interface in a web view ([ui](ui.md)).
-
-Seen on the packaged app: going into bubble mode closes every webview process
-(about 0.2 GB less); a second start brings up the first and keeps its files; the main window
-comes back when the game closes; closing it ends the program. With real clicks and drags: the
-bubble shows with its dot (grey while paused), is dragged and stays there; the popup opens
-beside it with the history, closes by Esc (game back in focus) or a click on the game, and its
-"open window" and "quit" work. Not tried: the tray icon, a real game.
-
-Pressing a popup button through UI Automation, unlike a click, closed the popup once; the
-cause is not known.
-
-A popup was once all black until closed and opened again (the owner; cause not known).
-`app.log` now gets "popup drawn" once its page is painted, and any error of the interface.
+and popup are up (tested alone), `ui.rs` carries that out. Seen on the packaged app: a second
+start brings up the first and keeps its files; the main window comes back when the game closes;
+with real clicks and drags the bubble is dragged and stays, the popup opens beside it and closes
+by Esc or a click on the game.
 
 ## Required tests
 

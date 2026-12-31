@@ -8,7 +8,7 @@ use std::{
 
 use iced::futures::channel::mpsc::UnboundedSender;
 use lumina_capture::WindowInfo;
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::profiles::{Align, Areas, Overlay, SubtitlePlace};
 use lumina_overlay::{
     geometry::Place,

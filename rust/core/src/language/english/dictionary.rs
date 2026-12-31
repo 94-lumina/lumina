@@ -6,7 +6,7 @@
 use std::{collections::HashSet, sync::LazyLock};
 
 static WORDS: LazyLock<HashSet<&'static str>> =
-    LazyLock::new(|| include_str!("../../data/words.txt").lines().collect());
+    LazyLock::new(|| include_str!("../../../data/words.txt").lines().collect());
 
 /// True if `other` is `shown` with nothing changed but words that only `other` spells right.
 pub fn spells_better(shown: &str, other: &str) -> bool {

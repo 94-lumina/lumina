@@ -1,7 +1,7 @@
 //! What the interface is told.
 
 use iced::widget::image::Handle;
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::{
     image::Bgr,
     profiles::{Areas, Overlay},

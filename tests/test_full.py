@@ -19,10 +19,10 @@ def ran(monkeypatch):
     [
         ([], ["sentences", "benchmark"]),
         (["--no-bench"], ["sentences"]),
-        (["--language", "vi"], ["sentences"]),
+        (["--language", "vi"], ["sentences", "benchmark"]),
     ],
 )
-def test_the_benchmark_runs_only_for_english_and_when_wanted(ran, options, expected):
+def test_the_benchmark_runs_for_every_language_unless_not_wanted(ran, options, expected):
     full.main(["model.onnx", *options])
     assert ran == expected
 

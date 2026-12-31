@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::{
     profiles::{Areas, Overlay, Profiles, SubtitlePlace, DEFAULT_NAME},
     regions::{Region, MAX_AREAS},

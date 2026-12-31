@@ -1,13 +1,13 @@
 """Render subtitle clips with known text, to measure accuracy without any real video."""
 import random
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from wordfreq import top_n_list
+
+from languages import en
 
 FONT_DIR = Path("C:/Windows/Fonts")
 
@@ -28,11 +28,6 @@ BOLD_FILES = installed(
     "georgiab.ttf", "timesbd.ttf", "palab.ttf", "arialbd.ttf", "calibrib.ttf", "segoeuib.ttf",
     "verdanab.ttf", "trebucbd.ttf",
 )
-# General English vocabulary from a public frequency list: nothing is taken from samples.
-VOCABULARY = tuple(
-    word for word in top_n_list("en", 30000) if re.fullmatch(r"[a-z]+('[a-z]+)?", word)
-)
-COMMON = VOCABULARY[:1500]
 # White is what games use most (RGB values).
 WHITE = (255, 255, 255)
 OTHER_COLOURS = (
@@ -60,6 +55,32 @@ TRAIT_SHARES = {
     "two sentences": 0.25,
 }
 TRAITS = tuple(TRAIT_SHARES)
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """What the clips are made of. Tools that want other clips pass another recipe."""
+
+    vocabulary: tuple
+    common: tuple
+    fonts: tuple = FONT_FILES
+    bold: tuple = BOLD_FILES
+    italic: tuple = ITALIC_FILES
+    trait_shares: dict = None  # None: TRAIT_SHARES
+    decorate: object = None  # (rng, sentence, common words) to a sentence with more in it
+    varied: bool = False  # whether a tool may vary the background afterwards
+
+
+ENGLISH = Recipe(*en.words())
+
+
+def recipe_for(language):
+    """The benchmark's clips in one of `languages.LANGUAGES`, in the fonts that can write it."""
+    fonts = (
+        tuple(file for file in files if language.writes(FONT_DIR / file))
+        for files in (FONT_FILES, BOLD_FILES, ITALIC_FILES)
+    )
+    return Recipe(*language.words(), *fonts)
 
 
 @dataclass
@@ -213,14 +234,14 @@ def invent_name(rng):
     return "".join(syllables).capitalize()
 
 
-def make_sentence(rng):
+def make_sentence(rng, recipe):
     words = []
     for _ in range(rng.randint(3, 13)):
         chance = rng.random()
         if chance < 0.06:
             words.append(invent_name(rng))
         else:
-            words.append(rng.choice(COMMON if chance < 0.6 else VOCABULARY))
+            words.append(rng.choice(recipe.common if chance < 0.6 else recipe.vocabulary))
     words[0] = words[0][0].upper() + words[0][1:]
     for index in range(1, len(words) - 1):
         if rng.random() < 0.08:
@@ -228,7 +249,7 @@ def make_sentence(rng):
     return " ".join(words) + rng.choice((".", ".", ".", "?", "!", "...", ","))
 
 
-def add_symbols(rng, sentence):
+def add_symbols(rng, sentence, recipe):
     """Numbers, quotes, brackets and speaker names, as dialogue often has."""
     words = sentence.split()
     kind = rng.choice(("number", "quote", "bracket", "speaker", "dash"))
@@ -243,7 +264,7 @@ def add_symbols(rng, sentence):
     elif kind == "quote":
         words[index] = f'"{words[index].rstrip(",.?!")}"'
     elif kind == "bracket":
-        words.insert(0, f"[{rng.choice(COMMON)}]")
+        words.insert(0, f"[{rng.choice(recipe.common)}]")
     elif kind == "speaker":
         words.insert(0, invent_name(rng) + ":")
     else:
@@ -327,8 +348,8 @@ class Look:
     edge_alpha: int
 
 
-def make_look(rng, height, colour, style, lines, traits):
-    files = ITALIC_FILES if "italic" in traits else BOLD_FILES if "bold" in traits else FONT_FILES
+def make_look(rng, height, colour, style, lines, traits, recipe):
+    files = recipe.italic if "italic" in traits else recipe.bold if "bold" in traits else recipe.fonts
     scale = rng.uniform(0.17, 0.21) if "small" in traits else rng.uniform(0.22, 0.36)
     return Look(
         font_file=str(FONT_DIR / rng.choice(files)),
@@ -391,8 +412,9 @@ def make_glyphs(look, text, width, height):
     return Image.fromarray(np.clip(np.round(merged), 0, 255).astype(np.uint8), "RGBA")
 
 
-def draw_traits(rng):
-    traits = {name for name, share in TRAIT_SHARES.items() if rng.random() < share}
+def draw_traits(rng, recipe):
+    shares = recipe.trait_shares or TRAIT_SHARES
+    traits = {name for name, share in shares.items() if rng.random() < share}
     if "no text" in traits:
         traits -= {"small", "italic", "bold", "all caps", "symbols", "translucent", "typing", "followed", "two sentences"}
     if "italic" in traits:
@@ -400,34 +422,40 @@ def draw_traits(rng):
     return frozenset(traits)
 
 
-def join_sentences(rng):
+def join_sentences(rng, recipe):
     """Two short sentences on one subtitle, as quick dialogue has."""
-    first = " ".join(make_sentence(rng).rstrip(",.?!").split()[: rng.randint(2, 6)])
-    second = " ".join(make_sentence(rng).split()[-rng.randint(2, 6) :])
+    first = " ".join(make_sentence(rng, recipe).rstrip(",.?!").split()[: rng.randint(2, 6)])
+    second = " ".join(make_sentence(rng, recipe).split()[-rng.randint(2, 6) :])
     mark = rng.choice((".", ".", ".", "?", "!", "...", ";"))
     if mark != ";":
         second = second[0].upper() + second[1:]
     return f"{first.rstrip(',.?!')}{mark} {second}"
 
 
-def make_text(rng, traits):
-    text = join_sentences(rng) if "two sentences" in traits else make_sentence(rng)
+def make_text(rng, traits, recipe):
+    text = join_sentences(rng, recipe) if "two sentences" in traits else make_sentence(rng, recipe)
     if "symbols" in traits:
-        text = add_symbols(rng, text)
-    return text.upper() if "all caps" in traits else text
+        text = add_symbols(rng, text, recipe)
+    if "all caps" in traits:
+        text = text.upper()
+    if recipe.decorate:
+        text = recipe.decorate(rng, text, recipe.common)
+        if "all caps" in traits:
+            text = text.upper()
+    return text
 
 
-def make_clip(seed):
+def make_clip(seed, recipe=ENGLISH):
     rng = random.Random(seed)
-    traits = draw_traits(rng)
+    traits = draw_traits(rng, recipe)
     width, height = rng.choice(((1536, 100), (1536, 162), (3072, 162)))
-    text = "" if "no text" in traits else make_text(rng, traits)
+    text = "" if "no text" in traits else make_text(rng, traits, recipe)
     lines = 2 if len(text.split()) >= 6 and rng.random() < 0.3 else 1
     if lines == 2:
         height = int(height * 1.7)
     colour = WHITE if rng.random() < 0.5 else rng.choice(OTHER_COLOURS)
     style = rng.choice(STYLES)
-    look = make_look(rng, height, colour, style, lines, traits)
+    look = make_look(rng, height, colour, style, lines, traits, recipe)
     glyphs = make_glyphs(look, text, width, height) if text else Image.new("RGBA", (width, height))
     appear = rng.uniform(0.3, 0.8)
     typing_speed = rng.uniform(30, 70) if "typing" in traits else 0.0
@@ -439,7 +467,7 @@ def make_clip(seed):
     if "followed" in traits:
         # The next subtitle takes over with hardly any pause, as in quick dialogue.
         fade_out, fade_in = 0.0, 0.0
-        following = make_text(rng, traits)
+        following = make_text(rng, traits, recipe)
         start = vanish + rng.choice((0.001, 0.04, 0.08))
         follow = Caption(
             following, make_glyphs(look, following, width, height), start, start + rng.uniform(2.2, 4.0)

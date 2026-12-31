@@ -1,4 +1,4 @@
-Status: live document; last updated 2026-12-29.
+Status: live document; last updated 2027-01-01.
 
 # Run, test, build
 
@@ -40,7 +40,7 @@ Run the smallest measurement that can see the change; do not run a longer one un
 | the recognizer, or before a release | `-m bench.full <recognizer.onnx>` | about 12 min |
 | finding or following lines (benchmark only) | `-m bench.score --count 200 --seed N` | about 10 min |
 
-Vietnamese: `bench.full` with `--language vi`. The long acceptance run of 600 clips is in
+Vietnamese: `bench.full` and `bench.score` take `--language vi`. The long acceptance run of 600 clips is in
 [rust-acceptance](../architecture/rust-acceptance.md).
 
 ## Release the models

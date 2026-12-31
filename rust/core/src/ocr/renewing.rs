@@ -3,9 +3,9 @@
 
 use super::{
     reader::{Line, TextReader},
-    Language, Quad,
+    Quad,
 };
-use crate::{image::Bgr, Result};
+use crate::{image::Bgr, language::Language, Result};
 
 /// A reader that is dropped and loaded anew once it has seen more sizes than are in use.
 pub struct Renewing<R, F> {

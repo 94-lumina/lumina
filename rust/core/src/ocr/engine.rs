@@ -1,6 +1,6 @@
 //! The two models on OpenVINO.
 
-use super::Language;
+use crate::language::Language;
 use std::path::{Path, PathBuf};
 
 use openvino::{
@@ -39,7 +39,7 @@ impl OpenVino {
 
 impl Engines for OpenVino {
     fn language(&self) -> Language {
-        recognize::language(&self.characters)
+        Language::of_characters(&self.characters)
     }
 
     fn find(&mut self, image: &Bgr) -> Result<Vec<Quad>> {

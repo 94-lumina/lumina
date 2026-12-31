@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::{
-    ocr::Language,
+    language::Language,
     regions::{Region, MAX_AREAS},
     Error, Result,
 };
@@ -183,18 +183,12 @@ impl Profiles {
 
     /// The language of the subtitles to read.
     pub fn language(&self) -> Language {
-        match self.file.get("language").and_then(Value::as_str) {
-            Some("vi") => Language::Vietnamese,
-            _ => Language::English,
-        }
+        let code = self.file.get("language").and_then(Value::as_str);
+        code.and_then(Language::from_code).unwrap_or_default()
     }
 
     pub fn set_language(&mut self, language: Language) -> Result<()> {
-        let code = match language {
-            Language::English => "en",
-            Language::Vietnamese => "vi",
-        };
-        self.file.insert("language".into(), json!(code));
+        self.file.insert("language".into(), json!(language.code()));
         self.write()
     }
 

@@ -1,4 +1,4 @@
-Status: live document; last updated 2026-12-31.
+Status: live document; last updated 2027-01-01.
 
 # Plan
 
@@ -24,11 +24,12 @@ Status: live document; last updated 2026-12-31.
 | Bubble and popup in the game | done 2026-12-29, see [bubble](../architecture/bubble.md) |
 | Interface in iced, without a web view | done 2026-12-31, see [ui](../architecture/ui.md) |
 | Subtitle over the game | done 2026-12-31, see [subtitle-overlay](../architecture/subtitle-overlay.md) |
-| Vietnamese subtitles | done 2026-12-31, see [vietnamese](../architecture/vietnamese.md) |
+| Vietnamese subtitles | done 2026-12-31, see [languages](../architecture/languages.md) |
 
 ## Open items
 
-- **100% is not reached on generated clips:** about 1 in 50 is wrong on screen.
+- **100% is not reached on generated clips:** wrong on screen are about 1 in 100 in English
+  and 1 in 12 in Vietnamese, mostly tone and vowel marks.
 - **Leading dash:** "- " before a large line can still be cut off (seen with Georgia on a
   plain background). A longer margin before every line spoiled more lines than it saved.
 - **Delay:** median about 1 s, but some texts take over 2 s or are missed. The owner's

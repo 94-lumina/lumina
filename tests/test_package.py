@@ -8,7 +8,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import build_package  # noqa: E402
+import build_package
+from languages import LANGUAGES  # noqa: E402
 
 
 def test_a_missing_input_stops_the_build_and_is_named(tmp_path):
@@ -34,10 +35,22 @@ def test_the_package_has_the_files_the_app_looks_for():
     paths = (ROOT / "rust" / "app" / "src" / "paths.rs").read_text(encoding="utf-8")
     listed = paths.split("pub const LIBRARIES")[1].split("];")[0]
     looked_for = {f"openvino/{name}" for name in re.findall(r'"([^"]+\.dll)"', listed)}
-    looked_for |= set(re.findall(r'folder\.join\("(models/[^"]+)"\)', paths))
+    detector = re.search(r'const DETECTOR: &str = "([^"]+)"', paths)[1]
+    recognizers = [language.recognizer for language in LANGUAGES.values()]
+    looked_for |= {f"models/{name}" for name in (detector, *recognizers)}
     placed = {destination for _, destination in build_package.package_files()}
     assert len(looked_for) == 8 and looked_for <= placed
     assert {"lumina.exe", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"} <= placed
+
+
+def test_the_app_and_the_tools_know_the_same_languages():
+    modules = (ROOT / "rust" / "core" / "src" / "language").rglob("*.rs")
+    codes = [
+        code
+        for module in modules
+        for code in re.findall(r'fn code\(&self\)[^{]*\{\s*"(\w+)"', module.read_text(encoding="utf-8"))
+    ]
+    assert sorted(codes) == sorted(LANGUAGES)
 
 
 def test_the_notice_names_every_package_and_prints_a_shared_text_once():

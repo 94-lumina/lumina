@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from languages import LANGUAGES
+
 ROOT = Path(__file__).resolve().parent
 RUST = ROOT / "rust"
 NAME = "Lumina"
@@ -101,8 +103,8 @@ def package_files():
     return [
         (TARGET / "release" / "lumina.exe", "lumina.exe"),
         (ROOT / "models" / detector, f"models/{detector}"),
-        (ROOT / "models" / "subtitle_rec_en.onnx", "models/subtitle_rec_en.onnx"),
-        (ROOT / "models" / "subtitle_rec_vi.onnx", "models/subtitle_rec_vi.onnx"),
+        *((ROOT / "models" / language.recognizer, f"models/{language.recognizer}")
+          for language in LANGUAGES.values()),
         *((engine / name, f"openvino/{name}") for name in LIBRARIES),
         *((system / name, name) for name in RUNTIME),
     ]
@@ -170,7 +172,7 @@ def parts():
     found = [
         ("OpenVINO and oneTBB, Intel and others (Apache-2.0)", engine),
         ("PP-OCRv5 models from PaddleOCR, the recognizer trained further (Apache-2.0)", [apache]),
-        ("Vietnamese recognizer by dekthedev, from a PaddleOCR model (Apache-2.0)", [apache]),
+        ("Vietnamese recognizer by dekthedev, from a PaddleOCR model, trained further (Apache-2.0)", [apache]),
         ("OpenCV, its rectangle code ported (Apache-2.0)", [apache]),
         ("Microsoft Visual C++ runtime, redistributed under the Visual Studio licence terms", []),
     ]

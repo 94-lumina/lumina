@@ -6,8 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use lumina_core::language::Language;
 use lumina_core::ocr::engine::Models;
-use lumina_core::ocr::Language;
 
 /// The OpenVINO files the reader loads.
 pub const LIBRARIES: [&str; 5] = [
@@ -38,27 +38,26 @@ pub fn log() -> PathBuf {
 
 /// What the program reads besides the user's own files.
 pub struct Files {
-    detector: PathBuf,
-    recognizer: PathBuf,
-    vietnamese: PathBuf,
+    /// The folder of the detector and of each language's recognizer.
+    models: PathBuf,
     pub libraries: PathBuf,
 }
+
+const DETECTOR: &str = "ch_PP-OCRv5_det_mobile.onnx";
 
 impl Files {
     pub fn models(&self, language: Language) -> Models {
         Models {
-            detector: self.detector.clone(),
-            recognizer: match language {
-                Language::English => self.recognizer.clone(),
-                Language::Vietnamese => self.vietnamese.clone(),
-            },
+            detector: self.models.join(DETECTOR),
+            recognizer: self.models.join(language.recognizer_file()),
         }
     }
 
     pub fn missing(&self) -> Vec<PathBuf> {
-        [&self.detector, &self.recognizer, &self.vietnamese]
-            .into_iter()
-            .cloned()
+        let recognizers = Language::ALL.map(Language::recognizer_file);
+        std::iter::once(DETECTOR.to_string())
+            .chain(recognizers)
+            .map(|name| self.models.join(name))
             .chain(LIBRARIES.iter().map(|name| self.libraries.join(name)))
             .filter(|path| !path.is_file())
             .collect()
@@ -69,9 +68,7 @@ impl Files {
 #[cfg_attr(not(any(feature = "packaged", test)), allow(dead_code))]
 fn beside(folder: &Path) -> Files {
     Files {
-        detector: folder.join("models/ch_PP-OCRv5_det_mobile.onnx"),
-        recognizer: folder.join("models/subtitle_rec_en.onnx"),
-        vietnamese: folder.join("models/subtitle_rec_vi.onnx"),
+        models: folder.join("models"),
         libraries: folder.join("openvino"),
     }
 }
@@ -89,9 +86,7 @@ pub fn files() -> Files {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let packages = root.join(".venv/Lib/site-packages");
     Files {
-        detector: root.join("models/ch_PP-OCRv5_det_mobile.onnx"),
-        recognizer: root.join("models/subtitle_rec_en.onnx"),
-        vietnamese: root.join("models/subtitle_rec_vi.onnx"),
+        models: root.join("models"),
         libraries: packages.join("openvino/libs"),
     }
 }
@@ -122,13 +117,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_language_has_its_recognizer_and_both_are_wanted() {
+    fn each_language_has_its_recognizer_and_all_are_wanted() {
         let files = beside(Path::new("C:/unzipped"));
-        let english = files.models(Language::English);
-        let vietnamese = files.models(Language::Vietnamese);
-        assert_eq!(english.detector, vietnamese.detector);
-        assert!(vietnamese.recognizer.ends_with("subtitle_rec_vi.onnx"));
-        assert!(files.missing().contains(&vietnamese.recognizer));
+        let detector = files.models(Language::English).detector;
+        for language in Language::ALL {
+            let models = files.models(language);
+            assert_eq!(models.detector, detector);
+            assert!(models.recognizer.ends_with(language.recognizer_file()));
+            assert!(files.missing().contains(&models.recognizer));
+        }
     }
 
     #[test]

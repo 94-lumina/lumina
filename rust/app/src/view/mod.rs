@@ -2,7 +2,7 @@
 
 pub mod format;
 
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::{
     profiles::{Areas, Overlay, DEFAULT_NAME},
     regions::Region,

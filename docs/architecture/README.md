@@ -11,7 +11,7 @@ Status: index.
 - [bubble.md](bubble.md): the bubble over the game and its popup.
 - [subtitle-overlay.md](subtitle-overlay.md): the subtitle shown over the game.
 - [ui.md](ui.md): the interface in iced, and why it left the web view.
-- [vietnamese.md](vietnamese.md): reading Vietnamese subtitles, its model and rules.
+- [languages.md](languages.md): what the languages share and what is each one's own.
 - [packaging.md](packaging.md): the Rust app as a folder that runs elsewhere.
 - [training.md](training.md): the trained recognizer, how to reproduce it and its limits.
 - [system.md](system.md): accuracy pipeline, measured results, open items and verification.

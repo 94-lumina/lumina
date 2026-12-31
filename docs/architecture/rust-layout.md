@@ -10,8 +10,9 @@ For the app described in [desktop](desktop.md).
         src/lib.rs          public types only
         src/image/          mod.rs (Bgr), resize.rs, area.rs, gray.rs, morph.rs, warp.rs
         src/ocr/            engine.rs, detect.rs, geometry.rs, boxes.rs, recognize.rs,
-                          text.rs, reader.rs
+                          text.rs, reader.rs, renewing.rs
         src/reading/        similarity.rs, vote.rs, mask.rs, area.rs, tracker/, runner/
+        src/language/       mod.rs, one module per language (see languages.md)
         src/regions.rs      overlapping areas
         src/profiles.rs
       capture/              lumina-capture: Windows Graphics Capture, window list (without hidden ones)

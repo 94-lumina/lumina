@@ -17,21 +17,11 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from wordfreq import top_n_list
 
 from bench import rust_core
+from languages import LANGUAGES
 from training import signs
 
 # Windows fonts that have every Vietnamese letter, for both languages alike.
 FONTS = ("arial", "arialbd", "segoeui", "seguisb", "verdana", "tahoma", "times", "calibri")
-BRACKETS = {
-    "en": ["(Coughs)", "(Laughs.)", "(Sighs) I know.", "Wait (quietly) here.", "(Door opens)",
-           "We go now (maybe)."],
-    "vi": ["(Ho)", "(Cười lớn.)", "(Thở dài) Tôi biết.", "Đợi (một chút) nhé.", "(Cửa mở)",
-           "Đi thôi (có lẽ)."],
-}
-SIGNS = ["Yes/no, pick one.", "Rock & roll forever.", "It costs $50 today.",
-         "Gain +15 health now.", "Press * to go on.", "Room #7 is open.", "You did *what*?",
-         "Only 5% are left.", "Well\u2014I never knew.", "Well-I never knew.",
-         "Wait, I didn't mean\u2014", "Wait, I didn't mean-", "I thought \u2014 no, never mind.",
-         "I thought - no, never mind."]
 # A plain sentence has none of these: reading one there is inventing it.
 ADDED = "#$&()*+/<=>@~—£€¥"
 
@@ -44,7 +34,7 @@ def sentence(rng, words):
     return " ".join(parts) + rng.choice([".", ".", "?", "!", "..."])
 
 
-def draw(rng, text):
+def draw(rng, text, fonts=FONTS):
     """White text with a dark edge over busy scenery, as a BGR picture."""
     noise = np.random.default_rng(rng.randrange(1 << 30))
     small = noise.integers(0, 190, (6, 24, 3), dtype=np.uint8)
@@ -55,7 +45,7 @@ def draw(rng, text):
         pen.ellipse((x, y, x + r, y + r), fill=tuple(rng.randrange(200) for _ in range(3)))
     scene = scene.filter(ImageFilter.GaussianBlur(rng.uniform(0.5, 2.5)))
     size = rng.randint(26, 52)
-    font = ImageFont.truetype(f"C:/Windows/Fonts/{rng.choice(FONTS)}.ttf", size)
+    font = ImageFont.truetype(f"C:/Windows/Fonts/{rng.choice(fonts)}.ttf", size)
     while font.getlength(text) > 1200:
         size -= 2
         font = font.font_variant(size=size)
@@ -64,8 +54,8 @@ def draw(rng, text):
     return np.ascontiguousarray(np.array(scene)[:, :, ::-1])
 
 
-def read_drawn(reader, rng, text):
-    lines = rust_core.read(reader, draw(rng, text))
+def read_drawn(reader, rng, text, fonts=FONTS):
+    lines = rust_core.read(reader, draw(rng, text, fonts))
     return unicodedata.normalize("NFC", " ".join(line for line, _ in lines))
 
 
@@ -119,15 +109,16 @@ def lines(reader, folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Evaluate recognizers on drawn lines.")
     parser.add_argument("models", nargs="+", type=Path)
-    parser.add_argument("--language", default="en", choices=("en", "vi"))
+    parser.add_argument("--language", default="en", choices=tuple(LANGUAGES))
     parser.add_argument("--val", type=Path)
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     rust_core.build()
+    language = LANGUAGES[args.language]
     for path in args.models:
         reader = rust_core.reader(1, path)
         print(path, flush=True)
-        for label, texts, tries in (("brackets", BRACKETS[args.language], 20), ("signs", SIGNS, 12)):
+        for label, texts, tries in (("brackets", language.brackets, 20), ("signs", language.signs, 12)):
             right, wrong = repeated(reader, texts, tries)
             print(f"  {label} {right}/{tries * len(texts)}")
             for want, got in wrong.items():

@@ -1,6 +1,7 @@
 //! Reads subtitles from pictures. No Windows API, no window and no screen in here.
 
 pub mod image;
+pub mod language;
 pub mod ocr;
 pub mod profiles;
 pub mod reading;

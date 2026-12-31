@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lumina_core::ocr::Language;
+use lumina_core::language::Language;
 use lumina_core::{
     image::Bgr,
     ocr::{

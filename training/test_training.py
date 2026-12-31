@@ -19,7 +19,9 @@ import torch  # noqa: E402
 from onnx import numpy_helper  # noqa: E402
 
 from bench import rust_core, synth  # noqa: E402
-from training import combine, data, evaluate, finetune, gpu, model, scenery, signs, vietnamese  # noqa: E402
+from languages import en  # noqa: E402
+from languages import vi as vietnamese  # noqa: E402
+from training import combine, data, evaluate, finetune, gpu, model, scenery, signs  # noqa: E402
 
 VIETNAMESE_BASE = ROOT / "models" / "subtitle_rec_vi.onnx"
 
@@ -39,7 +41,7 @@ def test_the_trainable_model_reads_exactly_what_the_shipped_one_reads():
     recognizer.eval()
     checked = 0
     for seed in range(20):
-        for line, _ in [s for s in data.line_samples(seed) if s[1]][:1]:
+        for line, _ in [s for s in data.line_samples(seed, synth.ENGLISH) if s[1]][:1]:
             shipped, _ = rust_core.recognize(reader, data.to_height(line))
             ours = model.read(recognizer, data.to_height(line))
             assert " ".join(ours.split()) == " ".join(shipped.split())
@@ -49,13 +51,13 @@ def test_the_trainable_model_reads_exactly_what_the_shipped_one_reads():
 
 def test_each_line_of_a_two_line_subtitle_gets_its_own_label():
     clip = first_clip(lambda c: c.lines == 2 and not c.typing_speed and not c.follow)
-    labels = [label for _, label in data.line_samples(clip.seed)]
+    labels = [label for _, label in data.line_samples(clip.seed, synth.ENGLISH)]
     assert labels[:2] == synth.wrap(clip.text, 2)
 
 
 def test_a_clip_without_text_gives_only_empty_labels():
     clip = first_clip(lambda c: not c.text)
-    assert [label for _, label in data.line_samples(clip.seed)] == [""]
+    assert [label for _, label in data.line_samples(clip.seed, synth.ENGLISH)] == [""]
 
 
 def test_an_exported_model_loads_in_the_reader_and_reads_the_same(tmp_path):
@@ -64,7 +66,7 @@ def test_an_exported_model_loads_in_the_reader_and_reads_the_same(tmp_path):
     path = tmp_path / "exported.onnx"
     model.export(recognizer, path)
     reader = rust_core.reader(4, path)
-    line, _ = data.line_samples(1)[0]
+    line, _ = data.line_samples(1, synth.ENGLISH)[0]
     found, score = rust_core.recognize(reader, data.to_height(line))
     assert " ".join(found.split()) == " ".join(model.read(recognizer, data.to_height(line)).split())
     assert 0.0 <= score <= 1.0
@@ -85,7 +87,7 @@ def test_every_weight_can_be_trained_and_survives_export(tmp_path):
 
 
 def test_clips_also_give_scenery_without_text_to_learn_from():
-    samples = [sample for seed in range(20) for sample in data.line_samples(seed)]
+    samples = [sample for seed in range(20) for sample in data.line_samples(seed, synth.ENGLISH)]
     empty = [line for line, label in samples if not label]
     assert 0.05 * len(samples) < len(empty) < 0.25 * len(samples)
     assert all(line.shape[1] > line.shape[0] for line in empty)
@@ -106,7 +108,7 @@ def test_training_runs_on_the_graphics_card_and_exports_a_readable_model(tmp_pat
     assert "on cuda" in run.stdout
     assert "finished" in run.stdout
     reader = rust_core.reader(4, out / "recognizer.onnx")
-    line, _ = data.line_samples(1)[0]
+    line, _ = data.line_samples(1, synth.ENGLISH)[0]
     assert rust_core.recognize(reader, line)[0].strip()
 
 
@@ -126,10 +128,6 @@ def test_training_scenery_adds_kinds_of_background_the_benchmark_does_not_have()
 
 
 def test_wide_rendering_draws_with_the_extra_fonts_in_every_worker(tmp_path, monkeypatch):
-    for name in ("FONT_FILES", "BOLD_FILES", "ITALIC_FILES"):
-        monkeypatch.setattr(synth, name, getattr(synth, name))
-    monkeypatch.setattr(data, "VARIED", False)
-    monkeypatch.setattr(synth, "TRAIT_SHARES", dict(synth.TRAIT_SHARES))
     fonts = tmp_path / "fonts"
     fonts.mkdir()
     for name in ("comic.ttf", "comicbd.ttf", "comici.ttf"):
@@ -141,12 +139,12 @@ def test_wide_rendering_draws_with_the_extra_fonts_in_every_worker(tmp_path, mon
     wide = sorted((tmp_path / "wide").glob("*.jpg"))
     assert [p.name for p in plain] == [p.name for p in wide]
     assert [p.read_bytes() for p in plain] != [p.read_bytes() for p in wide]
-    data.widen(Path("fonts"))  # relative: every font must still be found
-    assert synth.TRAIT_SHARES["two sentences"] >= 0.5  # training sees far more of them
-    assert str(fonts / "comic.ttf") in synth.FONT_FILES
-    assert str(fonts / "comic-Bold.ttf") in synth.BOLD_FILES
-    assert str(fonts / "comic-Italic.ttf") in synth.ITALIC_FILES
-    assert str(fonts / "comic-Italic.ttf") not in synth.FONT_FILES
+    recipe = data.recipe(Path("fonts"))  # relative: every font must still be found
+    assert recipe.trait_shares["two sentences"] >= 0.5  # training sees far more of them
+    assert str(fonts / "comic.ttf") in recipe.fonts
+    assert str(fonts / "comic-Bold.ttf") in recipe.bold
+    assert str(fonts / "comic-Italic.ttf") in recipe.italic
+    assert str(fonts / "comic-Italic.ttf") not in recipe.fonts
 
 
 def test_an_interrupted_save_leaves_the_last_checkpoint_readable(tmp_path, monkeypatch):
@@ -167,16 +165,6 @@ def test_an_interrupted_save_leaves_the_last_checkpoint_readable(tmp_path, monke
     assert torch.load(path, weights_only=True) == {"done": 100}
 
 
-@pytest.fixture
-def restored_generator(monkeypatch):
-    """Undo whatever a test does to the generator."""
-    for name in ("FONT_FILES", "BOLD_FILES", "ITALIC_FILES", "VOCABULARY", "COMMON",
-                 "invent_name", "make_text"):
-        monkeypatch.setattr(synth, name, getattr(synth, name))
-    monkeypatch.setattr(synth, "TRAIT_SHARES", dict(synth.TRAIT_SHARES))
-    monkeypatch.setattr(data, "VARIED", False)
-
-
 def test_training_sentences_use_the_signs_the_shipped_training_lacked():
     rng = random.Random(0)
     texts = [signs.add_signs(rng, "We should leave before the guards come back.") for _ in range(3000)]
@@ -194,11 +182,11 @@ def test_training_sentences_use_the_signs_the_shipped_training_lacked():
     assert sum(text.endswith("--") for text in texts) > 5
 
 
-def test_both_dashes_are_drawn_but_labelled_as_the_short_one(restored_generator):
-    synth.make_text = lambda rng, traits: "Wait—I mean—no."
-    clip = first_clip(lambda c: c.text)
+def test_both_dashes_are_drawn_but_labelled_as_the_short_one():
+    recipe = synth.Recipe(*en.words(), decorate=lambda rng, text, common: "Wait—I mean—no.")
+    clip = next(c for c in (synth.make_clip(seed, recipe) for seed in range(100, 500)) if c.text)
     assert "—" in clip.text  # drawn with the long one
-    labels = " ".join(label for _, label in data.line_samples(clip.seed))
+    labels = " ".join(label for _, label in data.line_samples(clip.seed, recipe))
     assert "-" in labels and "—" not in labels
 
 
@@ -208,36 +196,38 @@ def test_a_long_dash_is_expected_back_as_the_short_one():
     assert right > 0, wrong  # the current model reads it as a short dash at times
 
 
-def test_signs_are_added_to_most_generated_sentences_and_respect_capitals(restored_generator):
-    plain = [synth.make_text(random.Random(seed), frozenset()) for seed in range(300)]
-    data.prepare(signs_wanted=True)
-    changed = [synth.make_text(random.Random(seed), frozenset()) for seed in range(300)]
+def test_signs_are_added_to_most_generated_sentences_and_respect_capitals():
+    signed = data.recipe(signs_wanted=True)
+
+    def texts(recipe, traits, count):
+        return [synth.make_text(random.Random(seed), traits, recipe) for seed in range(count)]
+
+    plain, changed = (texts(recipe, frozenset(), 300) for recipe in (synth.ENGLISH, signed))
     share = sum(before != after for before, after in zip(plain, changed)) / len(plain)
     assert 0.5 < share < 0.9
-    shouted = [synth.make_text(random.Random(seed), frozenset({"all caps"})) for seed in range(100)]
-    assert all(text == text.upper() for text in shouted)
+    assert all(text == text.upper() for text in texts(signed, frozenset({"all caps"}), 100))
 
 
-def test_vietnamese_rendering_writes_every_letter_with_fonts_that_have_them(restored_generator):
-    data.prepare(language="vi")
+def test_vietnamese_rendering_writes_every_letter_with_fonts_that_have_them():
+    recipe = data.recipe(language="vi")
     rng = random.Random(0)
-    used = set("".join(synth.make_text(rng, frozenset()) for _ in range(6000)))
+    used = set("".join(synth.make_text(rng, frozenset(), recipe) for _ in range(6000)))
     assert set(vietnamese.LETTERS[: len(vietnamese.LETTERS) // 2]) <= used  # every small letter
-    shouted = "".join(synth.make_text(rng, frozenset({"all caps"})) for _ in range(6000))
+    shouted = "".join(synth.make_text(rng, frozenset({"all caps"}), recipe) for _ in range(6000))
     assert set(vietnamese.LETTERS) <= used | set(shouted)
-    for files in (synth.FONT_FILES, synth.BOLD_FILES, synth.ITALIC_FILES):
-        assert files and all(vietnamese.complete(synth.FONT_DIR / name) for name in files)
+    for files in (recipe.fonts, recipe.bold, recipe.italic):
+        assert files and all(vietnamese.writes(synth.FONT_DIR / name) for name in files)
 
 
-def test_every_worker_renders_the_language_and_signs_asked_for(tmp_path, restored_generator):
+def test_every_worker_renders_the_language_and_signs_asked_for(tmp_path):
     data.main([str(tmp_path), "100", "12", "--processes", "2", "--language", "vi", "--signs"])
     text = (tmp_path / "labels.tsv").read_text(encoding="utf-8")
     assert set(text) & set(vietnamese.LETTERS) - set("aeiouyAEIOUY")
     assert set(text) & set("()[]$&+/*#")
 
 
-def test_the_trainable_vietnamese_model_reads_what_its_base_reads(tmp_path, restored_generator):
-    data.prepare(language="vi")
+def test_the_trainable_vietnamese_model_reads_what_its_base_reads(tmp_path):
+    recipe = data.recipe(language="vi")
     reader = rust_core.reader(4, VIETNAMESE_BASE)
     recognizer = model.load(base=VIETNAMESE_BASE)
     recognizer.eval()
@@ -247,7 +237,7 @@ def test_the_trainable_vietnamese_model_reads_what_its_base_reads(tmp_path, rest
     model.export(recognizer, path, base=VIETNAMESE_BASE)
     exported = rust_core.reader(4, path)
     for seed in range(8):
-        for line, _ in [s for s in data.line_samples(seed) if s[1]][:1]:
+        for line, _ in [s for s in data.line_samples(seed, recipe) if s[1]][:1]:
             expected = " ".join(rust_core.recognize(reader, data.to_height(line))[0].split())
             assert " ".join(model.read(recognizer, data.to_height(line), table).split()) == expected
             assert " ".join(rust_core.recognize(exported, data.to_height(line))[0].split()) == expected
@@ -281,10 +271,10 @@ def test_labels_of_several_folders_are_combined_by_relative_path(tmp_path):
     assert rows == ["../../one/a.jpg\tfirst", "../../two/b.jpg\tsecond"]
 
 
-def test_the_unseen_font_set_uses_no_font_that_training_uses(restored_generator):
+def test_the_unseen_font_set_uses_no_font_that_training_uses():
     trained = set(synth.FONT_FILES + synth.BOLD_FILES + synth.ITALIC_FILES)
-    data.prepare(unseen=True)
-    for files in (synth.FONT_FILES, synth.BOLD_FILES, synth.ITALIC_FILES):
+    recipe = data.recipe(unseen=True)
+    for files in (recipe.fonts, recipe.bold, recipe.italic):
         assert files and not set(files) & trained
 
 

@@ -3,7 +3,8 @@ use std::{cell::Cell, rc::Rc};
 use super::*;
 use crate::{
     image::Bgr,
-    ocr::{reader::Line, Language, Quad},
+    language::Language,
+    ocr::{reader::Line, Quad},
     Error,
 };
 

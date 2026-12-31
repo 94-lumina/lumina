@@ -8,9 +8,9 @@ collecting more readings before anything is shown.
 ## Built
 
 1. A band is read only when it may hold something new (see Reading policy below).
-2. Subtitles are read by one recognizer trained further on rendered lines
-   (`models/subtitle_rec_en.onnx`, see [training](training.md)); detection is PP-OCRv5 mobile.
-   Both run on OpenVINO with 1 thread. The sections below were measured with the Python
+2. Subtitles are read by one recognizer per language, trained further on rendered lines
+   (`models/subtitle_rec_<code>.onnx`, see [training](training.md)); detection is PP-OCRv5
+   mobile. Both run on OpenVINO with 2 threads, or 1 if chosen. The sections below were measured with the Python
    reader, which the Rust one replaced (see [rust-acceptance](rust-acceptance.md)).
 3. Every other read at most is of the average of the last frames of the current subtitle
    (3 to 7 frames, only those since the text stopped growing). Text stays, moving scenery
@@ -24,7 +24,7 @@ collecting more readings before anything is shown.
    also held, for up to the 1.5 s: it may be a line read cut short.
 6. The recorded line is voted over all readings (`vote_text`). Marks that readings lose more
    often than they add are kept when seen twice: a space, a leading "- ", a longer ellipsis
-   (never more than three dots). A word missing from the English list (`reading/dictionary.rs`,
+   (never more than three dots). In English a word missing from the word list (`language/english/dictionary.rs`,
    ENABLE, public domain) loses to a reading seen twice that spells it, if nothing else
    differs; capitalised words (names) and words without a vowel (abbreviations) stay.
 7. One reading unlike the current subtitle does not end it: a change must be read twice.

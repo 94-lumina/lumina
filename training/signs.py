@@ -5,7 +5,7 @@ trained on its lines alone unlearns them. The benchmark itself is left as it is.
 
 Both dashes are drawn, and the label always has the short one (see `label`).
 """
-from bench import synth
+from languages import en
 
 LONG_DASH = "\u2014"
 # Share of sentences that get a sign; the others stay as the generator wrote them.
@@ -13,9 +13,9 @@ SHARE = 0.7
 BRACKETS = (("(", ")"), ("(", ")"), ("(", ")"), ("[", "]"), ("*", "*"), ("<", ">"), ("{", "}"))
 
 
-def _sound(rng):
+def _sound(rng, common):
     """A sound or stage direction, as subtitles write them: (Coughs), [door creaks]."""
-    words = " ".join(rng.choice(synth.COMMON) for _ in range(rng.choice((1, 1, 1, 2, 3))))
+    words = " ".join(rng.choice(common) for _ in range(rng.choice((1, 1, 1, 2, 3))))
     opening, closing = rng.choice(BRACKETS)
     stop = "." if rng.random() < 0.25 else ""
     return f"{opening}{words[0].upper()}{words[1:]}{stop}{closing}"
@@ -52,8 +52,9 @@ def _cut(rng, words, index):
     return before + [dash] + after
 
 
-def add_signs(rng, text):
+def add_signs(rng, text, common=None):
     """The sentence with one sign put in, or a sound on its own line."""
+    common = common or en.words()[1]
     words = text.split()
     index = rng.randrange(1, len(words)) if len(words) > 1 else len(words)
     kind = rng.choices(
@@ -61,16 +62,16 @@ def add_signs(rng, text):
         (18, 17, 12, 20, 13, 16, 4),
     )[0]
     if kind == "sound alone":
-        return _sound(rng)
+        return _sound(rng, common)
     if kind == "sound":
-        words.insert(rng.choice((0, 0, len(words))), _sound(rng))
+        words.insert(rng.choice((0, 0, len(words))), _sound(rng, common))
     elif kind == "aside":
         end = min(len(words), index + rng.randint(1, 3))
         words[index:end] = [f"({' '.join(words[index:end]).rstrip(',.?!')})"]
     elif kind == "amount":
         words.insert(index, _amount(rng))
     elif kind == "between":
-        first, second = rng.choice(synth.COMMON), rng.choice(synth.COMMON)
+        first, second = rng.choice(common), rng.choice(common)
         words.insert(index, rng.choice((
             f"{first} & {second}", f"{first}/{second}", f"{first[0].upper()}&{second[0].upper()}",
             f"*{first}*", f"{first} + {second}", f"@{first}",
@@ -78,7 +79,7 @@ def add_signs(rng, text):
     elif kind == "rare":
         word = words[index - 1].rstrip(",.?!")
         words[index - 1] = rng.choice((
-            f"{{{word}}}", f"{word}_{rng.choice(synth.COMMON)}", f"^{word}", f"| {word}", f"\\{word}",
+            f"{{{word}}}", f"{word}_{rng.choice(common)}", f"^{word}", f"| {word}", f"\\{word}",
         ))
     else:
         words = _cut(rng, words, index)

@@ -17,7 +17,7 @@ while porting. Lines come from the reader of [rust-ocr](rust-ocr.md).
 
     reading/similarity.rs  difflib's ratio and matching blocks, autojunk included
     reading/vote.rs        squash, same_text, continues, vote_text, unique_words
-    reading/dictionary.rs  spells_better, over the word list in core/data/words.txt
+    language/english/dictionary.rs  spells_better, over the word list in core/data/words.txt
     reading/tracker/       SubtitleTracker (mod.rs), Record (record.rs)
     reading/mask.rs        text_mask, same_mask, strokes, averaging frames
     reading/area.rs        when a band is read (Area)

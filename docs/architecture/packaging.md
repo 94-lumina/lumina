@@ -24,12 +24,12 @@ The owner chose the first, and to remove the Python app only after using the pac
     dist\Lumina\
       lumina.exe
       msvcp140.dll  vcruntime140.dll  vcruntime140_1.dll   (OpenVINO needs them)
-      models\    ch_PP-OCRv5_det_mobile.onnx  subtitle_rec_en.onnx
+      models\    ch_PP-OCRv5_det_mobile.onnx  subtitle_rec_en.onnx  subtitle_rec_vi.onnx
       openvino\  openvino.dll  openvino_c.dll  openvino_intel_cpu_plugin.dll
                  openvino_onnx_frontend.dll  tbb12.dll
       NOTICE.txt
 
-and `dist\Lumina.zip` of it. 96 MB.
+and `dist\Lumina.zip` of it. About 100 MB.
 
 ## Parts
 

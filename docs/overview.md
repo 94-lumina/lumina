@@ -15,12 +15,11 @@ each subtitle once, with exactly the right text.
 3. **Show only the final, best result**, once per subtitle. No provisional or flickering text.
 4. **`result.txt` holds the correct text**, one line per subtitle.
 5. **No dependency on any particular video.** No rule, threshold or region may be derived
-   from, or tuned to, a specific clip. Files in `videos/` are not used for design or tuning. Text from
-   sample images or videos never goes into training data.
+   from, or tuned to, a specific clip. Text from sample images or videos never goes into
+   training data.
 6. **The user chooses the scan area.**
 7. **CPU only**, usable on a weak machine.
 8. **Analyse and agree on the approach before writing code.**
-
 9. **CPU and RAM use are optimisation criteria**, measured and reported with accuracy and
    delay.
 10. **From one to many means generalising.** When something that had one case gets a second,
@@ -39,10 +38,11 @@ each subtitle once, with exactly the right text.
 
 ## Where it stands
 
-In games the owner tried, every subtitle was right (owner's report, 2026-12-31). On 400 fresh
-generated clips about 1 subtitle in 50 is not exact on screen; the median delay is about
-1 s, the maximum about 3 s; reading takes about a third of a processor core and about
-0.7 GB of RAM (see [rust-acceptance](architecture/rust-acceptance.md)).
+In games the owner tried, every subtitle was right (owner's report, 2026-12-31). On generated
+clips about 1 subtitle in 100 is not exact on screen in English and 1 in 12 in Vietnamese (200
+clips each, see [languages](architecture/languages.md)); the median delay is about 1 s, the
+maximum about 3 s; reading takes about a third of a processor core and about 0.7 GB of RAM
+(see [rust-acceptance](architecture/rust-acceptance.md)).
 
 ## Reporting rule
 
