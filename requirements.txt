@@ -1,0 +1,7 @@
+# For bench/, the tests and build_package.py. The app itself needs none of this.
+openvino==2026.5.1
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+wordfreq==3.1.1
+pytest==9.2.0

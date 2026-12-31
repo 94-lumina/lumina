@@ -1,0 +1,491 @@
+//! The windows and the bubble: carries out what `mode` decides and what the user does in a
+//! window. All of it on the interface's thread, fed by `Signal`s from the others.
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use iced::{
+    keyboard::{self, key::Named},
+    widget::{operation, space},
+    window::{self, Level, Mode as Shown},
+    Element, Event, Size, Subscription, Task, Theme,
+};
+use lumina_overlay::{
+    geometry::{Owner, Place},
+    picture::Status,
+    subtitle::Subtitle,
+    OverGame,
+};
+
+use crate::{
+    backend::{App, Signal},
+    log,
+    mode::{Action, Input, Mode},
+    paths, restart, screens, style,
+    tray::Tray,
+    view::{self, Effect, View},
+};
+
+const MAIN_TITLE: &str = "Đọc phụ đề";
+const MAIN_SIZE: Size = Size::new(440.0, 680.0);
+const MAIN_SMALLEST: Size = Size::new(360.0, 420.0);
+const POPUP_SIZE: Size = Size::new(440.0, 620.0);
+/// A game found to be in full screen this soon after going into it was so all along.
+const ENTERING: Duration = Duration::from_secs(5);
+/// The picture of the icon, 32 pixels wide and high.
+pub const ICON: &[u8] = include_bytes!("../icons/icon-32.rgba");
+
+#[derive(Debug)]
+pub enum Message {
+    Signal(Signal),
+    View(window::Id, view::Message),
+    MainOpened(window::Id),
+    PopupOpened(window::Id),
+    /// The popup's window as Windows knows it.
+    PopupHandle(window::Id, u64),
+    Focused(window::Id),
+    CloseRequested(window::Id),
+    Escape(window::Id),
+}
+
+pub struct Ui {
+    app: Arc<App>,
+    mode: Mode,
+    /// The watched window and what lies over it; None if that could not be made.
+    over: Option<(isize, Option<OverGame>)>,
+    main: Option<(window::Id, View)>,
+    popup: Option<(window::Id, View)>,
+    /// The popup's window as Windows knows it, once it has been told.
+    popup_handle: Option<isize>,
+    entered: Option<Instant>,
+    tray: Option<Tray>,
+    /// What was last told of the subtitle, of the popup and whether the bubble shows.
+    told: Option<(Subtitle, Option<isize>, bool)>,
+}
+
+fn settings(size: Size) -> window::Settings {
+    window::Settings {
+        size,
+        // Closing is decided here, not by the window.
+        exit_on_close_request: false,
+        icon: window::icon::from_rgba(ICON.to_vec(), 32, 32).ok(),
+        ..window::Settings::default()
+    }
+}
+
+fn main_settings() -> window::Settings {
+    window::Settings {
+        min_size: Some(MAIN_SMALLEST),
+        ..settings(MAIN_SIZE)
+    }
+}
+
+fn popup_settings() -> window::Settings {
+    let mut popup = settings(POPUP_SIZE);
+    // Shown once it has been put beside the bubble.
+    popup.visible = false;
+    popup.level = Level::AlwaysOnTop;
+    popup.minimizable = false;
+    popup.platform_specific.skip_taskbar = true;
+    popup
+}
+
+impl Ui {
+    /// Opens the main window.
+    pub fn new(app: Arc<App>, tray: Option<Tray>) -> (Self, Task<Message>) {
+        let mut ui = Self {
+            app,
+            mode: Mode::default(),
+            over: None,
+            main: None,
+            popup: None,
+            popup_handle: None,
+            entered: None,
+            tray,
+            told: None,
+        };
+        let task = ui.open_main();
+        ui.follow_game();
+        (ui, task)
+    }
+
+    fn window(&self, id: window::Id) -> Option<&View> {
+        [&self.main, &self.popup]
+            .into_iter()
+            .flatten()
+            .find(|(known, _)| *known == id)
+            .map(|(_, view)| view)
+    }
+
+    fn is_popup(&self, id: window::Id) -> bool {
+        self.popup.as_ref().is_some_and(|(known, _)| *known == id)
+    }
+
+    fn is_main(&self, id: window::Id) -> bool {
+        self.main.as_ref().is_some_and(|(known, _)| *known == id)
+    }
+
+    pub fn title(&self, id: window::Id) -> String {
+        if self.is_popup(id) {
+            "Lumina".into()
+        } else {
+            MAIN_TITLE.into()
+        }
+    }
+
+    pub fn theme(&self, _: window::Id) -> Theme {
+        style::theme()
+    }
+
+    pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+        match self.window(id) {
+            Some(view) => screens::view(view).map(move |message| Message::View(id, message)),
+            None => space().into(),
+        }
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        let keys = iced::event::listen_with(|event, _, id| match event {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(Named::Escape),
+                ..
+            }) => Some(Message::Escape(id)),
+            Event::Window(window::Event::Focused) => Some(Message::Focused(id)),
+            _ => None,
+        });
+        Subscription::batch([keys, window::close_requests().map(Message::CloseRequested)])
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        // Anything may have changed what lies over the game.
+        self.follow_game();
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Signal(signal) => self.signal(signal),
+            Message::View(id, message) => self.act(id, message),
+            Message::Escape(id) => self.act(id, view::Message::Escape),
+            Message::MainOpened(id) => window::gain_focus(id),
+            Message::PopupOpened(id) => {
+                window::raw_id::<Message>(id).map(move |handle| Message::PopupHandle(id, handle))
+            }
+            Message::PopupHandle(id, handle) => self.show_popup(id, handle),
+            Message::Focused(id) if self.is_popup(id) => self.take(Input::Focus(Owner::App)),
+            Message::Focused(_) => Task::none(),
+            Message::CloseRequested(id) if self.is_popup(id) => self.take(Input::Dismiss),
+            // Closing the main window ends the app, with the bubble and tray.
+            Message::CloseRequested(id) if self.is_main(id) => iced::exit(),
+            // Asked again of a popup that is already going.
+            Message::CloseRequested(_) => Task::none(),
+        }
+    }
+
+    fn signal(&mut self, signal: Signal) -> Task<Message> {
+        match signal {
+            Signal::Input(input) => self.take(input),
+            Signal::SubtitleMoved(place) => {
+                self.app.subtitle_moved(place);
+                Task::none()
+            }
+            Signal::Moved(place) => {
+                self.app.bubble_moved(place);
+                Task::none()
+            }
+            Signal::Changed => {
+                self.tell_views(&view::Message::Changed);
+                self.show_status();
+                self.offer_game();
+                Task::none()
+            }
+            Signal::Subtitle => {
+                self.tell_views(&view::Message::Subtitle);
+                Task::none()
+            }
+            Signal::KeyPressed => {
+                // Told apart from a click in the log.
+                log::write(&paths::log(), "mode: F8");
+                self.take(Input::Clicked)
+            }
+            Signal::FullScreen(full_screen) => self.full_screen(full_screen),
+            Signal::Quit => iced::exit(),
+        }
+    }
+
+    /// News from the app, for every window that is up.
+    fn tell_views(&mut self, message: &view::Message) {
+        let mut app = self.app.clone();
+        for (_, view) in [&mut self.main, &mut self.popup].into_iter().flatten() {
+            // News asks for nothing back.
+            let _ = view.update(message.clone(), &mut app);
+        }
+    }
+
+    /// What the user did in a window.
+    fn act(&mut self, id: window::Id, message: view::Message) -> Task<Message> {
+        let mut app = self.app.clone();
+        let naming = matches!(message, view::Message::NewProfile);
+        let Some((_, view)) = [&mut self.main, &mut self.popup]
+            .into_iter()
+            .flatten()
+            .find(|(known, _)| *known == id)
+        else {
+            return Task::none();
+        };
+        let effect = view.update(message, &mut app);
+        self.show_status();
+        self.offer_game();
+        match effect {
+            Some(Effect::EnterGame) => self.take(Input::Enter {
+                watching: self.app.can_enter(),
+            }),
+            Some(Effect::Reopen) => {
+                let watched = self.app.watched().map(|(window, _)| window);
+                let told = restart::arguments(std::process::id(), watched);
+                // Stays if the user did not allow it.
+                if lumina_overlay::reopen_as_administrator(&told) {
+                    iced::exit()
+                } else {
+                    Task::none()
+                }
+            }
+            Some(Effect::Dismiss) => self.take(Input::Dismiss),
+            Some(Effect::OpenMain) => self.take(Input::Open),
+            Some(Effect::Quit) => iced::exit(),
+            Some(Effect::Copy(text)) => iced::clipboard::write(text),
+            None if naming => operation::focus(screens::NAME_FIELD),
+            None => Task::none(),
+        }
+    }
+
+    fn take(&mut self, input: Input) -> Task<Message> {
+        if let Input::Enter { watching: true } = input {
+            self.entered = Some(Instant::now());
+        }
+        let actions = self.mode.step(input);
+        // What happens around the bubble is kept, to tell why when it goes wrong.
+        if !actions.is_empty() || self.mode.in_game() {
+            log::write(&paths::log(), &format!("mode: {input:?} -> {actions:?}"));
+        }
+        let mut tasks = Vec::new();
+        for action in actions {
+            match self.carry_out(action) {
+                Ok(task) => tasks.push(task),
+                Err(error) => {
+                    tasks.push(self.failed(action, &error));
+                    break;
+                }
+            }
+        }
+        self.show_status();
+        self.offer_game();
+        Task::batch(tasks)
+    }
+
+    /// The bubble hides itself over a full screen game. One found out on the way in gets the
+    /// main window back, which says why; later, opening it would take the game's focus.
+    fn full_screen(&mut self, full_screen: bool) -> Task<Message> {
+        log::write(&paths::log(), &format!("mode: full screen {full_screen}"));
+        let entering = self.entered.is_some_and(|at| at.elapsed() < ENTERING);
+        let task = if full_screen && entering && self.mode.in_game() {
+            self.take(Input::Open)
+        } else {
+            Task::none()
+        };
+        self.offer_game();
+        task
+    }
+
+    fn carry_out(&mut self, action: Action) -> Result<Task<Message>, String> {
+        Ok(match action {
+            // Seen by the mode, in `follow_game`; here only that it can be.
+            Action::ShowBubble => {
+                self.over_watched()?;
+                Task::none()
+            }
+            Action::DropBubble => Task::none(),
+            Action::CloseMain => match self.main.take() {
+                Some((id, _)) => window::close(id),
+                None => Task::none(),
+            },
+            Action::OpenMain => self.open_main(),
+            Action::OpenPopup => self.open_popup(),
+            Action::ClosePopup => match self.popup.take() {
+                Some((id, _)) => window::close(id),
+                None => Task::none(),
+            },
+            Action::FocusGame => {
+                if let Some((target, _)) = &self.over {
+                    let raised = lumina_overlay::focus(*target);
+                    log::write(&paths::log(), &format!("mode: {raised:?}"));
+                }
+                Task::none()
+            }
+        })
+    }
+
+    fn failed(&mut self, action: Action, error: &str) -> Task<Message> {
+        log::write(&paths::log(), &format!("{action:?}: {error}"));
+        // Without a bubble the main window must stay.
+        if action != Action::ShowBubble {
+            return Task::none();
+        }
+        self.mode.without_bubble();
+        self.open_main()
+    }
+
+    /// What lies over the watched window, made if it is not there yet.
+    fn over_watched(&mut self) -> Result<(), String> {
+        let (target, place) = self.app.watched().ok_or("no window is watched")?;
+        if matches!(&self.over, Some((known, Some(_))) if *known == target) {
+            return Ok(());
+        }
+        // The old one goes first.
+        self.over = None;
+        self.told = None;
+        let place = place.map_or_else(Place::default, |[across, down]| Place { across, down });
+        let app = self.app.clone();
+        let made = OverGame::start(target, place, move |event| app.tell(event.into()));
+        let (over, result) = match made {
+            Ok(over) => (Some(over), Ok(())),
+            Err(error) => (None, Err(error.to_string())),
+        };
+        self.over = Some((target, over));
+        self.show_status();
+        result
+    }
+
+    /// The subtitle lies over the watched window in any mode; the bubble only in the game.
+    fn follow_game(&mut self) {
+        let Some((target, _)) = self.app.watched() else {
+            self.over = None;
+            self.told = None;
+            return;
+        };
+        // One that could not be made is not tried again at every message.
+        if self.over.as_ref().is_none_or(|(known, _)| *known != target) {
+            if let Err(error) = self.over_watched() {
+                log::write(&paths::log(), &format!("over the game: {error}"));
+            }
+        }
+        let Some((_, Some(over))) = &self.over else {
+            return;
+        };
+        let popup = self.popup.as_ref().and(self.popup_handle);
+        let told = (self.app.subtitle(), popup, self.mode.in_game());
+        if self.told.as_ref() != Some(&told) {
+            over.set_bubble(told.2);
+            over.set_popup(told.1);
+            over.set_subtitle(told.0.clone());
+            self.told = Some(told);
+        }
+    }
+
+    fn open_main(&mut self) -> Task<Message> {
+        if let Some((id, _)) = &self.main {
+            let id = *id;
+            return window::minimize(id, false)
+                .chain(window::set_mode(id, Shown::Windowed))
+                .chain(window::gain_focus(id));
+        }
+        let (id, opened) = window::open(main_settings());
+        self.main = Some((id, View::new(false, &self.app)));
+        opened.map(Message::MainOpened)
+    }
+
+    fn open_popup(&mut self) -> Task<Message> {
+        let (id, opened) = window::open(popup_settings());
+        self.popup = Some((id, View::new(true, &self.app)));
+        self.popup_handle = None;
+        opened.map(Message::PopupOpened)
+    }
+
+    fn show_popup(&mut self, id: window::Id, handle: u64) -> Task<Message> {
+        // It may have been closed again meanwhile.
+        if !self.is_popup(id) {
+            return Task::none();
+        }
+        self.popup_handle = Some(handle as isize);
+        if let Some((_, Some(over))) = &self.over {
+            over.place_beside(handle as isize);
+        }
+        window::set_mode(id, Shown::Windowed).chain(window::gain_focus(id))
+    }
+
+    /// The tray offers to go into the game while that can be done.
+    fn offer_game(&self) {
+        if let Some(tray) = &self.tray {
+            tray.offer_game(!self.mode.in_game() && self.app.can_enter());
+        }
+    }
+
+    fn show_status(&self) {
+        if let Some((_, Some(over))) = &self.over {
+            over.set_status(match self.app.trouble() {
+                (true, _) => Status::Error,
+                (false, true) => Status::Paused,
+                (false, false) => Status::Reading,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::Listed;
+    use iced::futures::channel::mpsc::unbounded;
+
+    use super::*;
+    use crate::{backend::Inner, result_file::ResultFile, session::Session};
+
+    fn ui() -> Ui {
+        let folder = std::env::temp_dir().join(format!("lumina-app-{}-ui", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let inner = Inner {
+            session: Session::open(&folder.join("profiles.json")).unwrap(),
+            window: None,
+            out_of_reach: false,
+            ready: false,
+            error: None,
+            results: ResultFile::create(&folder.join("result.txt")).ok(),
+            history: Default::default(),
+            display: Default::default(),
+        };
+        let (signals, _) = unbounded();
+        let app = Arc::new(App::new(inner, signals, folder.join("app.log")));
+        Ui::new(app, None).0
+    }
+
+    #[test]
+    fn what_lies_over_the_game_goes_by_the_watched_window_not_by_the_bubble() {
+        let mut ui = ui();
+        let _ = ui.update(Message::Signal(Signal::Changed));
+        assert!(ui.over.is_none());
+        // Not a window, so that none is made: that it was tried for is what matters.
+        ui.app.lock().window = Some(Listed {
+            id: 1,
+            title: "Game".into(),
+            program: String::new(),
+        });
+        let _ = ui.update(Message::Signal(Signal::Changed));
+        assert!(matches!(ui.over, Some((1, None))));
+        assert!(!ui.mode.in_game());
+        ui.app.lock().window = None;
+        let _ = ui.update(Message::Signal(Signal::Changed));
+        assert!(ui.over.is_none());
+    }
+
+    #[test]
+    fn only_closing_the_main_window_ends_the_app() {
+        let mut ui = ui();
+        let main = ui.main.as_ref().unwrap().0;
+        // A second request for a popup that is already gone.
+        let gone = window::Id::unique();
+        assert_eq!(ui.update(Message::CloseRequested(gone)).units(), 0);
+        assert_eq!(ui.update(Message::CloseRequested(main)).units(), 1);
+    }
+}

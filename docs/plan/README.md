@@ -1,0 +1,43 @@
+Status: live document; last updated 2026-12-31.
+
+# Plan
+
+## Milestones
+
+| Milestone | Status |
+|---|---|
+| Live reading of subtitles from a video or the screen | done 2026-12-25, see [system](../architecture/system.md) |
+| Less CPU, show within about 1 s | done 2026-12-25 |
+| Recognizer trained on wider data | done 2026-12-26, see [training](../architecture/training.md) |
+| Player with seek, two areas, history and measurements | done 2026-12-26, removed with the Python app |
+| Area profiles, video switching, packaged app | done 2026-12-26, see [setup](../ops/setup.md) |
+| Video window on Qt, smooth when resized | done 2026-12-26, removed with the Python app |
+| Fewer punctuation errors (`...`, leading `-`) | done 2026-12-26, see [system](../architecture/system.md) |
+| Read another program's window | done 2026-12-27, removed with the Python app |
+| Rust app: spike (engine, image operations, capture, overlay) | done 2026-12-28, see [desktop](../architecture/desktop.md) |
+| Rust app: OCR in `rust/core` | done 2026-12-28, see [rust-ocr](../architecture/rust-ocr.md) |
+| Rust app: reading rules in `rust/core` | done 2026-12-29, see [rust-reading](../architecture/rust-reading.md) |
+| Rust app: accepted on the benchmark | done 2026-12-29, see [rust-acceptance](../architecture/rust-acceptance.md) |
+| Rust app: Tauri interface | done 2026-12-29, see [rust-app](../architecture/rust-app.md) |
+| Rust app: packaging | done 2026-12-29, see [packaging](../architecture/packaging.md) |
+| Rust app: Python app removed | done 2026-12-29, see [rust-acceptance](../architecture/rust-acceptance.md) |
+| Bubble and popup in the game | done 2026-12-29, see [bubble](../architecture/bubble.md) |
+| Interface in iced, without a web view | done 2026-12-31, see [ui](../architecture/ui.md) |
+| Subtitle over the game | done 2026-12-31, see [subtitle-overlay](../architecture/subtitle-overlay.md) |
+| Vietnamese subtitles | done 2026-12-31, see [vietnamese](../architecture/vietnamese.md) |
+
+## Open items
+
+- **100% is not reached on generated clips:** about 1 in 50 is wrong on screen.
+- **Retrain both recognizers with every sign:** the English training lines had no `( )`, `$`,
+  `&`, `+` and others, so it unlearned them (reported by the owner, 2026-12-31). The owner
+  chose training over patching the weights, for Vietnamese too. In progress.
+- **Leading dash:** "- " before a large line can still be cut off (seen with Georgia on a
+  plain background). A longer margin before every line spoiled more lines than it saved.
+- **Delay:** median about 1 s, but some texts take over 2 s or are missed. The owner's
+  steps are 2 s, then 1.5 s, then 1 s: the last is met by the median only.
+- The package has not been run on a computer without the development tools.
+- **Real games:** the owner tried several and every subtitle was right (2026-12-31). No
+  counted set of game lines exists, so generated clips remain the measure.
+- Accents that only some readings have are voted out; one read the same every time stays.
+- Names and look-alike glyphs (l / I): optional glossary supplied by the user.

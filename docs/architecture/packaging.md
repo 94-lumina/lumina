@@ -1,0 +1,81 @@
+Status: done 2026-12-29; tried and accepted by the owner.
+
+# Packaging the Rust app
+
+## Intent
+
+The app runs on a Windows computer that has no Python, Rust or Node: unzip, start
+`lumina.exe`. Today it takes its models and OpenVINO from the repository.
+
+**Not now:** an installer, code signing, updates, removing the Python app.
+
+## Approaches
+
+| Way | For | Against |
+|---|---|---|
+| **A folder to unzip** (chosen) | like the Python build; an installer can be added later | no shortcut; the folder stays whole |
+| Installer (NSIS) | Start menu, uninstall | another build tool; unsigned, so SmartScreen warns |
+| One exe | nothing to keep together | unpacks models and DLLs at run time; antivirus may object |
+
+The owner chose the first, and to remove the Python app only after using the package.
+
+## The folder
+
+    dist\Lumina\
+      lumina.exe
+      msvcp140.dll  vcruntime140.dll  vcruntime140_1.dll   (OpenVINO needs them)
+      models\    ch_PP-OCRv5_det_mobile.onnx  subtitle_rec_en.onnx
+      openvino\  openvino.dll  openvino_c.dll  openvino_intel_cpu_plugin.dll
+                 openvino_onnx_frontend.dll  tbb12.dll
+      NOTICE.txt
+
+and `dist\Lumina.zip` of it. 96 MB.
+
+## Parts
+
+- **Build:** `.venv\Scripts\python.exe build_package.py [folder]` builds the exe,
+  copies the files and zips. A missing input stops it, naming the file.
+- **Paths** (`rust/app/src/paths.rs`): a cargo feature `packaged` takes models and OpenVINO
+  from the folder of the exe and has no way back to the repository, so a file left out shows
+  on the build machine too. Without it, as today.
+- **No build-machine paths in the exe:** the package build remaps them; today the exe
+  holds the user's folder name.
+- **Failures are seen:** errors go to `%USERPROFILE%\SubtitleReader\app.log`. A start that
+  fails (missing file, unreadable profiles) also shows a message box; the call
+  lives in `capture`, the only crate with `unsafe`. A reader thread that panics is logged and
+  shown in the window.
+- **NOTICE.txt:** OpenVINO, oneTBB, PaddleOCR models and OpenCV (rectangle code) under
+  Apache-2.0 with its text; the Rust crates built in (the patched one too), with their licences; the
+  Microsoft C++ runtime.
+- `%USERPROFILE%\SubtitleReader\` stays, so profiles carry over from the Python app.
+
+## Required tests
+
+- With `packaged`, the model and library paths are under the exe's folder.
+- A missing model or DLL folder is reported by name.
+- A panic of the reader thread reaches the window as an error and the log.
+- The build stops when an input file is missing.
+- The package: no file outside it is opened (checked by the loaded modules of the running
+  exe), and no user folder name is found in `lumina.exe`.
+
+## Accepted when
+
+The owner unzips it, reads a game with it, and nothing is missing. A computer without
+Python and Rust, if the owner has one, is the real test: the build machine has everything.
+No web view is needed since the interface is in iced ([ui](ui.md)).
+
+## Built (2026-12-29)
+
+Unzipped under a folder with Vietnamese letters and spaces, with only Windows on `PATH`: the
+package read a test window and wrote `result.txt`; every module it loaded came from the
+folder or Windows (and an overlay that hooks every program); `lumina.exe` holds no folder
+name of the build machine; with `tbb12.dll` taken away it showed a box and logged the file.
+
+The owner then tried the package and found it fine. Not known to be tried: a computer
+without Python and Rust.
+
+Known limits:
+
+- The exe is not signed: Windows may warn when a downloaded copy is first started.
+- Building into a folder whose `lumina.exe` is running fails after removing part of it.
+- After the reader thread dies, a subtitle that was on screen stays there.

@@ -1,0 +1,339 @@
+use lumina_core::ocr::Language;
+
+use super::{format::tests::sample, *};
+
+/// Stands for the app, and notes what it was asked to change.
+struct Fake {
+    state: Snapshot,
+    entries: Vec<Entry>,
+    calls: Vec<String>,
+    no_picture: bool,
+}
+
+impl Fake {
+    fn new() -> Self {
+        Self {
+            state: Snapshot {
+                ready: true,
+                profile: "Mặc định".into(),
+                profiles: vec!["Mặc định".into()],
+                areas: vec![Some(DEFAULT_AREA), None],
+                ..Snapshot::default()
+            },
+            entries: Vec::new(),
+            calls: Vec::new(),
+            no_picture: false,
+        }
+    }
+
+    fn game() -> Listed {
+        Listed {
+            id: 1,
+            title: "IRON CROWN".into(),
+            program: "ironcrown.exe".into(),
+        }
+    }
+}
+
+impl Backend for Fake {
+    fn state(&self) -> Snapshot {
+        self.state.clone()
+    }
+    fn history(&self) -> Vec<Entry> {
+        self.entries.clone()
+    }
+    fn clear_history(&mut self) {
+        self.calls.push("clear".into());
+        self.entries.clear();
+    }
+    fn windows(&self) -> Result<Vec<Listed>, String> {
+        Ok(vec![Self::game()])
+    }
+    fn watch(&mut self, id: isize) -> Result<(), String> {
+        self.calls.push(format!("watch {id}"));
+        self.state.window = Some(Self::game());
+        Ok(())
+    }
+    fn set_paused(&mut self, paused: bool) {
+        self.calls.push(format!("pause {paused}"));
+        self.state.paused = paused;
+    }
+    fn set_overlay(&mut self, overlay: Overlay) -> Result<(), String> {
+        self.calls.push(format!("overlay text {}", overlay.text));
+        self.state.overlay = overlay;
+        Ok(())
+    }
+    fn set_threads(&mut self, threads: usize) -> Result<(), String> {
+        self.calls.push(format!("threads {threads}"));
+        self.state.threads = threads;
+        Ok(())
+    }
+    fn set_language(&mut self, language: Language) -> Result<(), String> {
+        self.calls.push(format!("language {language:?}"));
+        self.state.language = language;
+        Ok(())
+    }
+    fn set_areas(&mut self, areas: Areas) -> Result<(), String> {
+        self.calls.push(format!("areas {areas:?}"));
+        self.state.areas = areas;
+        Ok(())
+    }
+    fn choose_profile(&mut self, name: &str) -> Result<(), String> {
+        self.calls.push(format!("choose {name}"));
+        self.state.profile = name.into();
+        Ok(())
+    }
+    fn create_profile(&mut self, name: &str) -> Result<(), String> {
+        self.calls.push(format!("create {name}"));
+        self.state.profiles.push(name.into());
+        self.state.profile = name.into();
+        Ok(())
+    }
+    fn delete_profile(&mut self) -> Result<(), String> {
+        self.calls.push("delete".into());
+        let name = self.state.profile.clone();
+        self.state.profiles.retain(|known| *known != name);
+        self.state.profile = "Mặc định".into();
+        Ok(())
+    }
+    fn picture(&self) -> Result<Picture, String> {
+        if self.no_picture {
+            return Err("Chưa lấy được ảnh".into());
+        }
+        Ok(Picture::sized(4, 2))
+    }
+}
+
+fn run(
+    view: &mut View,
+    fake: &mut Fake,
+    messages: impl IntoIterator<Item = Message>,
+) -> Vec<Effect> {
+    messages
+        .into_iter()
+        .filter_map(|message| view.update(message, fake))
+        .collect()
+}
+
+#[test]
+fn a_new_window_has_the_state_the_history_and_the_window_list() {
+    let mut fake = Fake::new();
+    fake.entries.push(sample(|_| {}));
+    let view = View::new(false, &fake);
+    assert!(view.state.ready);
+    assert_eq!(view.entries.len(), 1);
+    assert_eq!(view.windows, [Fake::game()]);
+}
+
+#[test]
+fn a_change_of_the_app_is_shown() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    fake.state.error = Some("model file is missing".into());
+    fake.entries.push(sample(|_| {}));
+    run(&mut view, &mut fake, [Message::Changed]);
+    assert_eq!(view.problem(), Some("model file is missing"));
+    assert!(view.entries.is_empty(), "history follows its own news");
+    run(&mut view, &mut fake, [Message::Subtitle]);
+    assert_eq!(view.entries.len(), 1);
+}
+
+#[test]
+fn a_window_is_picked_and_paused() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    assert!(!view.can_enter());
+    run(
+        &mut view,
+        &mut fake,
+        [Message::Watch(1), Message::Pause(true)],
+    );
+    assert_eq!(fake.calls, ["watch 1", "pause true"]);
+    assert!(view.state.paused && view.can_enter());
+}
+
+#[test]
+fn a_full_screen_game_cannot_be_gone_into() {
+    let mut fake = Fake::new();
+    fake.state.window = Some(Fake::game());
+    fake.state.full_screen = true;
+    let view = View::new(false, &fake);
+    assert!(!view.can_enter());
+}
+
+#[test]
+fn what_concerns_windows_is_left_to_their_owner() {
+    let mut fake = Fake::new();
+    let mut view = View::new(true, &fake);
+    let asked = [
+        Message::Escape,
+        Message::OpenMain,
+        Message::Quit,
+        Message::EnterGame,
+        Message::Copy("text".into()),
+    ];
+    assert_eq!(
+        run(&mut view, &mut fake, asked),
+        [
+            Effect::Dismiss,
+            Effect::OpenMain,
+            Effect::Quit,
+            Effect::EnterGame,
+            Effect::Copy("text".into())
+        ]
+    );
+    let mut main = View::new(false, &fake);
+    assert_eq!(run(&mut main, &mut fake, [Message::Escape]), []);
+}
+
+#[test]
+fn clearing_the_history_clears_it_in_the_app() {
+    let mut fake = Fake::new();
+    fake.entries.push(sample(|_| {}));
+    let mut view = View::new(false, &fake);
+    run(&mut view, &mut fake, [Message::ClearHistory]);
+    assert_eq!(fake.calls, ["clear"]);
+    assert!(view.entries.is_empty());
+}
+
+#[test]
+fn a_row_opens_and_closes() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    let open = || Message::OpenRow("a".into());
+    run(&mut view, &mut fake, [open()]);
+    assert_eq!(view.open.as_deref(), Some("a"));
+    run(&mut view, &mut fake, [open()]);
+    assert_eq!(view.open, None);
+}
+
+#[test]
+fn the_areas_screen_takes_a_picture_and_draws_the_chosen_area() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(&mut view, &mut fake, [Message::ShowAreas]);
+    assert_eq!(view.screen, Screen::Areas);
+    assert!(view.picture.is_some());
+    run(
+        &mut view,
+        &mut fake,
+        [Message::Drawn([0.1, 0.5, 0.5, 0.25])],
+    );
+    assert_eq!(fake.calls, ["areas [Some([0.1, 0.5, 0.5, 0.25]), None]"]);
+    run(&mut view, &mut fake, [Message::Back]);
+    assert_eq!(view.screen, Screen::Reader);
+}
+
+#[test]
+fn the_second_area_is_switched_on_chosen_and_drawn_and_default_brings_one_back() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(&mut view, &mut fake, [Message::Switch(1, true)]);
+    assert_eq!(view.chosen, 1);
+    assert_eq!(view.state.areas, [Some(DEFAULT_AREA), Some(SECOND_AREA)]);
+    run(&mut view, &mut fake, [Message::Drawn([0.0, 0.0, 0.5, 0.5])]);
+    assert_eq!(view.state.areas[1], Some([0.0, 0.0, 0.5, 0.5]));
+    run(&mut view, &mut fake, [Message::DefaultAreas]);
+    assert_eq!(view.state.areas, [Some(DEFAULT_AREA), None]);
+    run(&mut view, &mut fake, [Message::Choose(0)]);
+    assert_eq!(view.chosen, 0);
+}
+
+#[test]
+fn a_profile_is_created_and_deleted_only_after_asking() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(&mut view, &mut fake, [Message::AskDelete]);
+    assert!(!view.asking, "the default profile stays");
+    run(
+        &mut view,
+        &mut fake,
+        [
+            Message::NewProfile,
+            Message::Name("  ".into()),
+            Message::SaveName,
+        ],
+    );
+    assert!(fake.calls.is_empty() && view.naming.is_some());
+    run(
+        &mut view,
+        &mut fake,
+        [
+            Message::Name("Mặc định thứ hai".into()),
+            Message::SaveName,
+            Message::AskDelete,
+            Message::KeepProfile,
+        ],
+    );
+    assert_eq!(view.naming, None);
+    assert!(!view.asking);
+    run(&mut view, &mut fake, [Message::AskDelete, Message::Delete]);
+    assert_eq!(fake.calls, ["create Mặc định thứ hai", "delete"]);
+    assert_eq!(view.state.profiles, ["Mặc định"]);
+    run(
+        &mut view,
+        &mut fake,
+        [Message::ChooseProfile("Mặc định".into())],
+    );
+    assert_eq!(
+        fake.calls.last().map(String::as_str),
+        Some("choose Mặc định")
+    );
+}
+
+#[test]
+fn a_picture_that_cannot_be_had_is_told() {
+    let mut fake = Fake::new();
+    fake.no_picture = true;
+    let mut view = View::new(false, &fake);
+    run(&mut view, &mut fake, [Message::ShowAreas]);
+    assert_eq!(view.problem(), Some("Chưa lấy được ảnh"));
+    assert!(view.picture.is_none());
+    run(&mut view, &mut fake, [Message::Back]);
+    assert_eq!(view.problem(), None, "the next action forgets it");
+}
+
+#[test]
+fn reopening_is_left_to_whoever_owns_the_windows() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    assert_eq!(
+        run(&mut view, &mut fake, [Message::Reopen]),
+        [Effect::Reopen]
+    );
+}
+
+#[test]
+fn a_choice_of_language_goes_to_the_app() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(
+        &mut view,
+        &mut fake,
+        [Message::Language(Language::Vietnamese)],
+    );
+    assert_eq!(fake.calls, ["language Vietnamese"]);
+    assert_eq!(view.state.language, Language::Vietnamese);
+}
+
+#[test]
+fn a_choice_of_threads_goes_to_the_app() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(&mut view, &mut fake, [Message::Threads(1)]);
+    assert_eq!(fake.calls, ["threads 1"]);
+    assert_eq!(view.state.threads, 1);
+}
+
+#[test]
+fn a_tick_of_the_overlay_goes_to_the_app() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    let off = Overlay {
+        text: false,
+        ..Overlay::default()
+    };
+    run(&mut view, &mut fake, [Message::Overlay(off)]);
+    assert_eq!(fake.calls, ["overlay text false"]);
+    assert_eq!(view.state.overlay, off);
+}

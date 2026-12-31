@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Local data: screenshots, videos and generated output
+images/
+videos/
+result.txt
+bench/*.png
+bench/last_run.txt
+
+# Local model training environment (downloaded tools and weights)
+train_env/
+
+# Downloaded from a release by fetch_models.py, or trained here
+models/
+
+# Built app
+dist/
+build/
+rust/**/target/
+try_window.png

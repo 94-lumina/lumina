@@ -1,0 +1,21 @@
+[package]
+name = "lumina-py"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "lumina_py"
+crate-type = ["cdylib"]
+# Tested from Python, in tests/test_rust_py.py.
+test = false
+doctest = false
+
+[dependencies]
+lumina-core = { path = "../core" }
+pyo3.workspace = true
+
+# Not the workspace's: PyO3 generates unsafe code.
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

@@ -1,0 +1,102 @@
+//! What the interface is told.
+
+use iced::widget::image::Handle;
+use lumina_core::ocr::Language;
+use lumina_core::{
+    image::Bgr,
+    profiles::{Areas, Overlay},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub id: isize,
+    pub title: String,
+    pub program: String,
+}
+
+impl std::fmt::Display for Listed {
+    /// How a window is named in the list to choose from.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.title)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    /// The models are loaded.
+    pub ready: bool,
+    pub window: Option<Listed>,
+    /// No bubble over such a game.
+    pub full_screen: bool,
+    /// The game has rights we lack, so its keys are hidden from us.
+    pub out_of_reach: bool,
+    pub paused: bool,
+    /// The language of the subtitles to read.
+    pub language: Language,
+    /// Each model reads with this many.
+    pub threads: usize,
+    /// What the subtitle over the game shows.
+    pub overlay: Overlay,
+    pub profile: String,
+    pub profiles: Vec<String>,
+    pub areas: Areas,
+    /// The last thing that went wrong, for the user.
+    pub error: Option<String>,
+}
+
+/// The watched window's picture, for drawing areas on.
+#[derive(Clone)]
+pub struct Picture {
+    /// Made once: the pixels are not copied again for each frame.
+    pub handle: Handle,
+}
+
+impl Picture {
+    pub fn of(image: &Bgr) -> Self {
+        let rgba: Vec<u8> = image
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[b, g, r]| [r, g, b, 255])
+            .collect();
+        Self {
+            handle: Handle::from_rgba(image.width as u32, image.height as u32, rgba),
+        }
+    }
+
+    /// A black picture of that size.
+    #[cfg(test)]
+    pub fn sized(width: usize, height: usize) -> Self {
+        Self::of(&Bgr {
+            width,
+            height,
+            data: vec![0; width * height * 3],
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_turns_blue_green_red_into_red_green_blue() {
+        let image = Bgr {
+            width: 2,
+            height: 1,
+            data: vec![10, 20, 30, 40, 50, 60],
+        };
+        let Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        } = Picture::of(&image).handle
+        else {
+            panic!("not pixels");
+        };
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(pixels.as_ref(), [30, 20, 10, 255, 60, 50, 40, 255]);
+    }
+}
