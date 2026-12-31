@@ -80,7 +80,7 @@ The English "after" figures include the lone-`l` rule of [rust-ocr](rust-ocr.md)
 The lines are drawn with Windows fonts (`FONT_FILES`, `BOLD_FILES`, `ITALIC_FILES` in
 `bench/synth.py`) and, with `--wide`, with 88 files of open families from
 [Google Fonts](https://github.com/google/fonts), kept in `train_env/fonts`. They are not in
-the repository; [fonts.sha256](../../training/fonts.sha256) names each file and its
+the repository, as shipping them would mean shipping their licences; [fonts.sha256](../../training/fonts.sha256) names each file and its
 checksum. To check a folder, from inside it: `sha256sum -c <path>/training/fonts.sha256`.
 
 - Alegreya, Arimo, Barlow, Cardo, Cormorant Garamond, Crimson Text, DM Sans, EB Garamond,

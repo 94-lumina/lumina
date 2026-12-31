@@ -3,7 +3,7 @@ the owner tried, not yet on every generated clip.
 
 # Overview
 
-Live reader for English subtitles: watches user-chosen areas of a game's window and shows
+Live reader for English and Vietnamese subtitles: watches user-chosen areas of a game's window and shows
 each subtitle once, with exactly the right text.
 
 ## Principles (set by the owner)
@@ -23,6 +23,9 @@ each subtitle once, with exactly the right text.
 
 9. **CPU and RAM use are optimisation criteria**, measured and reported with accuracy and
    delay.
+10. **From one to many means generalising.** When something that had one case gets a second,
+    restructure it into a shared part and one part per case; do not keep the first as the
+    default and bolt the others on. **Languages are equals.**
 
 ## What the repository may hold (set by the owner)
 
@@ -32,6 +35,7 @@ each subtitle once, with exactly the right text.
 - **No figures of one machine.** Where CPU, RAM, time or speed must be kept, write them
   roughly ("about 0.3 cores", "about 1 s") and do not say what they were measured on.
 - **No personal information.** The name and email of a commit's author are the exception.
+- **Nothing of a real game:** no text and no screenshots, in files, tests or measurements.
 
 ## Where it stands
 
