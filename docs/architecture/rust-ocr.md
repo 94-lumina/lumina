@@ -42,6 +42,9 @@ becomes 23. Computing exactly moved 23 boxes of 2,000 by 2 to 3 px. Holes are ig
   only below 0.99); the wide box is read with the stretch that suited the tight one and
   taken only if `agrees`. Lines below 0.80 or with under 2 letters and digits are dropped;
   `fix_text` on the rest. Readings under 0.5 are empty, as `rapidocr` returns them.
+- English only, after `fix_text` (`fix_lone_i`): a lone `l` becomes `I` before `'m 'll 've 'd`,
+  before `, ? ! ...`, before a following word, after words such as "and" or "can", and in a
+  stutter. It stays after a number and inside brackets or slashes.
 - The wide box is read only if a strip it adds holds a mark: pixels over 35 (of 255) from
   the strip's middle brightness, more than one in 200. On a plain background a line with
   nothing cut off is so read once; busy scenery beyond a line still has it read twice.
@@ -72,7 +75,7 @@ the models anew.
 - Image operations: the spike's tests (border, flat picture, upright crop, tensor widths).
 - Box finding, on made-up score maps: one block; two apart; one below the score; one too
   small; one at the picture's edge (clipped, not out of range).
-- With models (`#[ignore]`): the sample screenshots that `test_ocr.py` reads exactly.
+- With models (`#[ignore]`): the drawn bands of `tests/bands/` are read exactly.
 
 ## Accepted when
 
@@ -91,8 +94,8 @@ Both limits are the builder's call, under the owner's "not worse".
 | lines exact from own boxes | 1,808 | 1,805 |
 | whole reader exact (same text on 1,982) | 1,856 | 1,853 |
 
-The 14 subtitle screenshots read exactly. Those pictures are not in the repository; the
-tests now read the drawn bands of `tests/bands/` (`draw.py` beside them). How to run them is in
+The
+tests read the drawn bands of `tests/bands/` (`draw.py` beside them). How to run them is in
 [setup](../ops/setup.md). The comparisons with Python cannot be run any more. Speed and
 memory of the whole reader are in [rust-acceptance](rust-acceptance.md).
 

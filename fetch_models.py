@@ -11,11 +11,11 @@ import urllib.request
 from pathlib import Path
 
 MODELS = Path(__file__).resolve().parent / "models"
-RELEASE = "https://github.com/94-lumina/lumina/releases/download/models-v1"
+RELEASE = "https://github.com/94-lumina/lumina/releases/download/models-v2"
 SHA256 = {
     "ch_PP-OCRv5_det_mobile.onnx": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
-    "subtitle_rec_en.onnx": "252a12d6f6f967c44cedf7093e84ce3843325d7e48abe9b819e63c2f7e90a3f9",
-    "subtitle_rec_vi.onnx": "84b0b9b6659d4004eae3683415aab185194d68c374de9944fd41934ca2ed4c9e",
+    "subtitle_rec_en.onnx": "440f9dd85d8a4b76148259a47e7736017fb8b030957f1dbb2e242757cf7a9e3a",
+    "subtitle_rec_vi.onnx": "b672a03352ec1335d04210b5ca7b9171857fc5d98affe30eed2b39d6a4dbf007",
 }
 
 

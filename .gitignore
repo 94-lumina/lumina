@@ -3,8 +3,6 @@ __pycache__/
 .pytest_cache/
 
 # Local data: screenshots, videos and generated output
-images/
-videos/
 result.txt
 bench/*.png
 bench/last_run.txt

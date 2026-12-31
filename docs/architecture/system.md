@@ -132,4 +132,16 @@ Tests of the rules are in `rust/core`. `bench/synth.py` renders sentences drawn 
 plus invented names: varied fonts, colours and edges, glaring or text-coloured scenery,
 particles, flicker, scene cuts, typed-out and back-to-back subtitles, soft video, and clips
 without text. Run `python -m bench.score --count 150`; the seed it prints repeats the set.
+
+`python -m bench.full <recognizer.onnx>` measures one recognizer (`--language vi` for
+Vietnamese):
+
+| What changed | Run | Takes |
+|---|---|---|
+| a rule that only repairs text | `--no-bench`: drawn sentences only | about 1.5 min |
+| the recognizer, or before a release | everything, the 200 clips included | about 12 min |
+
+The clips are timed, so one process plays them with nothing else running; several at once
+spoil the figures. Give `--seed` to compare two builds on the same clips. A difference of one
+clip in 200 is within what two runs of one build can differ by.
 Acceptance: 100% exact within 2 s on 2 CPU cores. Models run on CPU only.

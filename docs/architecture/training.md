@@ -1,4 +1,4 @@
-Status: done 2026-12-26; model in use by the app.
+Status: done 2027-01-01; both models in use by the app (release `models-v2`).
 
 # Trained subtitle recognizer
 
@@ -24,8 +24,6 @@ Inference runs on the CPU only. Training may use the graphics card (`--device cu
 | rendered, training fonts (2408) | 76.0% | 94.9% | 96.7% |
 | rendered, 9 unseen fonts (1969) | 74.3% | 92.1% | 93.1% |
 | two sentences, wrong mark between (864) | - | 189 | 18 |
-| screenshots, subtitle band (16) | 15 | 15 | 16 |
-| screenshots, whole screen (17) | 16 | 14 | 16 |
 
 Live reader, the same 600 fresh clips on 2 cores (seed 640118275):
 
@@ -38,14 +36,10 @@ Live reader, the same 600 fresh clips on 2 cores (seed 640118275):
 A first round without two-sentence lines read the mark between sentences worse than
 before it (the generator had only commas inside a line) and was not used.
 
-The "screenshots" rows were counted on game pictures kept outside the repository; they
-cannot be run again from it.
-
 ## Limits
 
 - Rendered figures come from the generator it learned from; they overstate real footage.
   No accuracy on real game video has been measured.
-- On one whole screenshot it loses the colon of ":Close".
 - `training/data.py` can shrink a line to one pixel less than the reader does (2109 against
   2110 on one line), since the reader pads widths to multiples of 320. Seen 2026-12-29;
   the shipped model was trained so.
@@ -62,13 +56,24 @@ writes Vietnamese with fonts that have every letter (`training/vietnamese.py`).
     python -m training.data train_env/vi_val 2510000000 800 --wide train_env/fonts --language vi --signs
     python -m training.data train_env/vi 2500000000 30000 --wide train_env/fonts --language vi --signs
     python -m training.combine train_env/signs_all <earlier lines> train_env/signs
-    python -m training.finetune train_env/signs_all train_env/full/val <out> --base models/subtitle_rec_en.onnx --rate 5e-5 --device cuda
-    python -m training.finetune train_env/vi train_env/vi_val <out> --base models/subtitle_rec_vi.onnx --rate 5e-5 --epochs 2 --device cuda
+    python -m training.finetune train_env/signs_all train_env/full/val <out> --base train_env/base/en.onnx --rate 5e-5 --device cuda
+    python -m training.finetune train_env/vi train_env/vi_val <out> --base train_env/base/vi.onnx --rate 5e-5 --epochs 2 --device cuda
 
-`--base` names the ONNX model to train further; copy it aside first, to compare against.
+`--base` names the ONNX model to train further. `train_env/base/` holds the two recognizers
+of release `models-v1`, which the models of `models-v2` were trained from.
 `python -m training.evaluate old.onnx new.onnx [--language vi]` counts exact lines on drawn
 subtitles with brackets, signs and plain words. A validation set in fonts never trained on:
 `python -m training.data train_env/unseen 3500000000 400 --unseen`.
+
+Drawn lines read exactly (`training.evaluate`), before and after this training:
+
+| | English | Vietnamese |
+|---|---|---|
+| with brackets (120) | 0 → 119 | 113 → 120 |
+| with other signs (168) | 29 → 162 | 126 → 149 |
+| plain words (500) | 493 → 493 | 443 → 475 |
+
+The English "after" figures include the lone-`l` rule of [rust-ocr](rust-ocr.md).
 
 ## Fonts
 

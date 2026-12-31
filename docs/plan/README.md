@@ -29,9 +29,6 @@ Status: live document; last updated 2026-12-31.
 ## Open items
 
 - **100% is not reached on generated clips:** about 1 in 50 is wrong on screen.
-- **Retrain both recognizers with every sign:** the English training lines had no `( )`, `$`,
-  `&`, `+` and others, so it unlearned them (reported by the owner, 2026-12-31). The owner
-  chose training over patching the weights, for Vietnamese too. In progress.
 - **Leading dash:** "- " before a large line can still be cut off (seen with Georgia on a
   plain background). A longer margin before every line spoiled more lines than it saved.
 - **Delay:** median about 1 s, but some texts take over 2 s or are missed. The owner's

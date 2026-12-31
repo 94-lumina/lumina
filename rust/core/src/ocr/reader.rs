@@ -71,6 +71,7 @@ impl<E: Engines> Reader<E> {
         if let Some(keep) = keep {
             found.retain(|quad| keep(quad));
         }
+        let english = self.engines.language() == Language::English;
         let mut lines = Vec::new();
         for quad in boxes::reading_order(boxes::join_words(found)) {
             let (heard, score) = self.read_box(image, &quad)?;
@@ -78,7 +79,11 @@ impl<E: Engines> Reader<E> {
             if score >= MIN_SCORE && letters >= MIN_ALNUM_CHARS {
                 let [left, top, right, bottom] = boxes::extent(&quad);
                 lines.push(Line {
-                    text: text::fix_text(&heard),
+                    text: if english {
+                        text::fix_lone_i(&text::fix_text(&heard))
+                    } else {
+                        text::fix_text(&heard)
+                    },
                     score,
                     bounds: [
                         left.max(0.0) as usize,
@@ -271,6 +276,33 @@ mod tests {
         let mut reader = Reader::new(fake);
         reader.read(image, None).unwrap();
         reader.engines.widths.len()
+    }
+
+    #[test]
+    fn a_lone_l_is_repaired_in_english_only() {
+        struct Vietnamese(Fake);
+        impl Engines for Vietnamese {
+            fn find(&mut self, image: &Bgr) -> Result<Vec<Quad>> {
+                self.0.find(image)
+            }
+            fn recognize(&mut self, line: &Bgr) -> Result<(String, f32)> {
+                self.0.recognize(line)
+            }
+            fn language(&self) -> Language {
+                Language::Vietnamese
+            }
+        }
+        let fake = || {
+            Fake::new(
+                vec![quad(100.0, 20.0, 300.0, 60.0)],
+                vec![("l know.", 0.995)],
+            )
+        };
+        let image = Bgr::filled(500, 80, 0);
+        let english = Reader::new(fake()).read(&image, None).unwrap();
+        assert_eq!(english[0].text, "I know.");
+        let other = Reader::new(Vietnamese(fake())).read(&image, None).unwrap();
+        assert_eq!(other[0].text, "l know.");
     }
 
     #[test]

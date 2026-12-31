@@ -17,8 +17,9 @@ Vietnamese (`recognize::language`), and the reader passes that on to the reading
 `models/subtitle_rec_vi.onnx` is
 [dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588](https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588)
 (`ppocrv5_vi_rec.onnx`, Apache-2.0): PaddleOCR's `latin_PP-OCRv5_mobile_rec` widened to every
-Vietnamese letter and trained on synthetic text. The only change here is that its
-`vi_dict.txt` was written into the ONNX metadata (`character`), where the reader looks.
+Vietnamese letter and trained on synthetic text. Here its
+`vi_dict.txt` was written into the ONNX metadata (`character`), where the reader looks, and it
+was trained further on rendered subtitles with every sign ([training](training.md)).
 
 PaddleOCR's own models (PP-OCRv5 `latin`, PP-OCRv6) lack most letters with tone marks.
 
@@ -30,12 +31,6 @@ PaddleOCR's own models (PP-OCRv5 `latin`, PP-OCRv6) lack most letters with tone 
 
 ## Measured
 
-500 drawn lines of random words, one reading each, through the Rust core: 443 exact, against
-493 of the English model on English lines drawn the same way. 9 of the 57 wrong lines differ
-in marks only; most others have a stray sign at an end. Small text was not measured apart,
-and no lines of a real game have been counted.
-
-## Next, if the trial is not good enough
-
-Train the model further as the English one was ([training](training.md)): the line generator
-has to write Vietnamese, with fonts that have every letter.
+500 drawn lines of random words, one reading each, through the Rust core: 475 exact, against
+493 of the English model on English lines drawn the same way. Small text was not measured
+apart, and no lines of a real game have been counted.

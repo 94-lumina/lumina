@@ -12,7 +12,7 @@ in `models/`. Licence text: [LICENSE-Apache-2.0.txt](LICENSE-Apache-2.0.txt).
 |---|---|---|
 | `ch_PP-OCRv5_det_mobile.onnx` | PP-OCRv5 mobile detector of [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), ONNX file distributed by [RapidOCR](https://github.com/RapidAI/RapidOCR) | none |
 | `subtitle_rec_en.onnx` | `en_PP-OCRv5_rec_mobile` of PaddleOCR, ONNX file distributed by RapidOCR | weights trained further on rendered game subtitles |
-| `subtitle_rec_vi.onnx` | [dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588](https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588), derived from PaddleOCR's `latin_PP-OCRv5_mobile_rec` | its character list written into the ONNX metadata |
+| `subtitle_rec_vi.onnx` | [dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588](https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588), derived from PaddleOCR's `latin_PP-OCRv5_mobile_rec` | its character list written into the ONNX metadata; weights trained further on rendered subtitles |
 
 ## Word list
 

@@ -83,13 +83,20 @@ def repeated(reader, texts, tries):
     return right, wrong
 
 
-def plain(reader, language, count=500):
-    """(exact, with a sign that is not there) of sentences of random words."""
+def plain(reader, language, count=500, part=0, parts=1):
+    """(exact, with a sign that is not there) of sentences of random words.
+
+    Of `parts` processes, number `part` reads every `parts`-th sentence. All are drawn, so
+    that each has the same picture however the work is split.
+    """
     words = [word for word in top_n_list(language, 6000) if word.isalpha()]
     rng = random.Random(77)
     right = added = 0
-    for _ in range(count):
+    for number in range(count):
         text = sentence(rng, words)
+        if number % parts != part:
+            draw(rng, text)
+            continue
         got = read_drawn(reader, rng, text)
         right += got == text
         added += any(sign in got for sign in ADDED)

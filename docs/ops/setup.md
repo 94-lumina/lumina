@@ -30,8 +30,18 @@ The app writes `result.txt` (overwritten at each start), `app.log` and `profiles
 The model tests need `.venv\Lib\site-packages\openvino\libs` on `PATH` when run by cargo.
 `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings` before a commit.
 
-Accuracy: `.venv\Scripts\python.exe -m bench.score --count 600 --seed N` (see
-[rust-acceptance](../architecture/rust-acceptance.md)).
+## Measure accuracy
+
+Run the smallest measurement that can see the change; do not run a longer one unasked.
+
+| What changed | Command, from the root with `.venv\Scripts\python.exe` | Takes |
+|---|---|---|
+| a rule that only repairs text | `-m bench.full <recognizer.onnx> --no-bench` | about 1.5 min |
+| the recognizer, or before a release | `-m bench.full <recognizer.onnx>` | about 12 min |
+| finding or following lines (benchmark only) | `-m bench.score --count 200 --seed N` | about 10 min |
+
+Vietnamese: `bench.full` with `--language vi`. The long acceptance run of 600 clips is in
+[rust-acceptance](../architecture/rust-acceptance.md).
 
 ## Try the capture on a window
 

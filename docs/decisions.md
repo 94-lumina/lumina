@@ -143,3 +143,7 @@ Status: living log, newest last.
 - 2026-12-31: the models are attached to a release, not kept in the repository, and no text
   of a real game is kept in it. Decided by the owner.
 
+- 2027-01-01: in English a lone small L is read as a capital I where only an I makes sense;
+  many fonts draw the two alike. A lone L that was meant can be changed. Decided by the owner.
+- 2027-01-01: no measurement on real game pictures; the full measurement is not run in
+  parallel or cached, so that its figures stay true. Decided by the owner.
