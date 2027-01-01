@@ -75,4 +75,6 @@ in `models/` with its checksum in `fetch_models.py` and its line in `NOTICE.md`.
 
 ## Open
 
-- Vietnamese is well behind English on the benchmark: tone and vowel marks.
+- Vietnamese is well behind English on the benchmark: tone and vowel marks. One more training
+  epoch (2027-01-01) read more training and validation lines exactly, but no more benchmark
+  clips.

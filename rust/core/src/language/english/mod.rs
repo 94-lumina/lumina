@@ -2,9 +2,8 @@
 
 mod dictionary;
 
-use unicode_normalization::{char::canonical_combining_class, UnicodeNormalization};
-
 use super::Rules;
+use crate::ocr::text::unmarked;
 use dictionary::spells_better;
 
 pub(super) struct English;
@@ -26,10 +25,7 @@ impl Rules for English {
             .reduce(|best, next| if next.1 > best.1 { next } else { best })
             .map_or(winner, |&(text, _)| text);
         // An accent that only some readings have is noise; a real one is in all of them.
-        let plain: String = winner
-            .nfd()
-            .filter(|&c| canonical_combining_class(c) == 0)
-            .collect();
+        let plain = unmarked(winner);
         if counts.iter().any(|&(text, _)| text == plain) {
             plain
         } else {

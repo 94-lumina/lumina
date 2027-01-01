@@ -42,7 +42,8 @@ collecting more readings before anything is shown.
 
 12. Three readings in a row with the same new letters, never seen before in the subtitle,
     after three or more steady ones, are the next subtitle taking over (lines like "... 1."
-    then "... 2."). Text that only grew or shrank does not count.
+    then "... 2."). Text that only grew or shrank does not count, nor letters that differ only in their
+    marks: single readings get those wrong, and the line would be shown twice.
 
 On the same recorded readings of 400 clips the rule changed nothing; of 60 pairs differing
 in one character, none were told apart before and 49 are now (two readings instead of three

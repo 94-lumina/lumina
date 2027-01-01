@@ -1,5 +1,7 @@
 //! Repairs and comparisons of read text.
 
+use unicode_normalization::{char::canonical_combining_class, UnicodeNormalization};
+
 /// Repair confusions that subtitle writing in the Latin script settles without guessing, in
 /// every language. A language's own repairs are in `language`.
 pub fn fix_text(text: &str) -> String {
@@ -38,6 +40,13 @@ pub fn bare_words(text: &str) -> Vec<String> {
                 .collect()
         })
         .filter(|word: &String| !word.is_empty())
+        .collect()
+}
+
+/// The text without accents, tone marks and vowel marks.
+pub fn unmarked(text: &str) -> String {
+    text.nfd()
+        .filter(|&c| canonical_combining_class(c) == 0)
         .collect()
 }
 

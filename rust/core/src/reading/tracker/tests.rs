@@ -219,6 +219,18 @@ fn a_line_differing_in_one_character_that_takes_over_is_a_new_subtitle() {
     assert_eq!(finals, [first, second]);
 }
 
+#[test]
+fn a_mark_read_differently_does_not_show_the_subtitle_again() {
+    let mut tracker = Tracker::default();
+    tracker.speak(Language::Vietnamese);
+    let (first, second) = ("Lâu rồi tùy \"thế\"", "Lâu rồi tùy \"thể\"");
+    let texts = [[first; 4].as_slice(), &[second; 6]].concat();
+    let mut events = feed_all(&mut tracker, &texts, 0.25);
+    events.extend(tracker.flush(5.0, None));
+    // Shown once with what was read then; the record has what most readings say.
+    assert_eq!(events, [new(first, 0.5), done(second, 0.0)]);
+}
+
 /// Readings that each took 0.1 s, of pictures from 10 s on.
 fn feed_timed(tracker: &mut Tracker, texts: &[&str], step: f64) -> Vec<(Kind, Record)> {
     for (index, text) in texts.iter().enumerate() {

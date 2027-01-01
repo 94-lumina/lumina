@@ -3,7 +3,10 @@
 use std::collections::HashSet;
 
 use super::vote::{continues, same_text, squash, vote_text};
-use crate::{language::Language, ocr::text::bare_words};
+use crate::{
+    language::Language,
+    ocr::text::{bare_words, unmarked},
+};
 
 mod record;
 #[cfg(test)]
@@ -34,8 +37,9 @@ const GONE_SECONDS: f64 = 0.4;
 /// The same text back within this long is the same subtitle: faint text goes unread.
 const REPEAT_SECONDS: f64 = 1.5;
 
+/// What tells the next line from this one: not its marks, which single readings get wrong.
 fn letters(text: &str) -> String {
-    bare_words(text).concat()
+    unmarked(&bare_words(text).concat())
 }
 
 #[derive(Clone)]
