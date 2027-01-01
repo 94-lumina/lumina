@@ -17,6 +17,7 @@ mod restart;
 mod result_file;
 mod screens;
 mod session;
+mod speech;
 mod stats;
 mod style;
 mod tray;
@@ -28,6 +29,7 @@ use std::{cell::RefCell, panic, sync::Arc, thread, time::Duration};
 use backend::{App, Inner, Signal};
 use iced::{futures::channel::mpsc, Task};
 use mode::Input;
+use reading::News;
 use result_file::ResultFile;
 use session::Session;
 use ui::{Message, Ui};
@@ -112,12 +114,21 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     // After the check for a running app: opening empties result.txt.
-    let app = Arc::new(App::new(open()?, signals, paths::log()));
+    let (voice, lines) = std::sync::mpsc::channel();
+    let app = Arc::new(App::new(open()?, signals, voice, paths::log()));
     let looker = app.clone();
     // Ends with the program.
     thread::spawn(move || loop {
         thread::sleep(Duration::from_millis(500));
         looker.look_at_screen();
+    });
+    let teller = app.clone();
+    let voice_files = files.voice();
+    // It does nothing until the first line is handed to it.
+    thread::spawn(move || {
+        let load =
+            |chosen: &lumina_core::profiles::Speech| speech::Spoken::load(&voice_files, chosen);
+        speech::speak(lines, load, |error| teller.heard(News::Error(error)));
     });
     let teller = app.clone();
     let models = move |language| files.models(language);

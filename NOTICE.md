@@ -14,6 +14,22 @@ in `models/`. Licence text: [LICENSE-Apache-2.0.txt](LICENSE-Apache-2.0.txt).
 | `subtitle_rec_en.onnx` | `en_PP-OCRv5_rec_mobile` of PaddleOCR, ONNX file distributed by RapidOCR | weights trained further on rendered game subtitles |
 | `subtitle_rec_vi.onnx` | [dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588](https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588), derived from PaddleOCR's `latin_PP-OCRv5_mobile_rec` | its character list written into the ONNX metadata; weights trained further on rendered subtitles |
 
+## Voice
+
+`rust/speech` holds a port of [ViVut](https://github.com/toantranct/vivut-tts) 1.0.1, Apache
+License 2.0, with copies of its reading rules and, in `data/frontend.json`, tables exported from
+it: see [its notice](rust/speech/NOTICE).
+
+`fetch_models.py` puts these into `models/speech/`; the package carries them.
+
+| Files | From | Terms |
+|---|---|---|
+| `model.onnx`, `vocab.json`, four voices | the `vivut` 1.0.1 package on PyPI | Apache-2.0 |
+| `sea_g2p.bin` | the [sea-g2p](https://github.com/pnnbao97/sea-g2p) 0.13.1 package, without its Thai and Indonesian tables | Apache-2.0; its English entries are the output of espeak-ng (GPL-3) |
+
+The program also has [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.31.0 built in
+(MIT, with the notices of what it is made of, which the package carries) and QuickJS-ng (MIT).
+
 ## Word list
 
 `rust/core/data/words.txt` is the ENABLE word list, in the public domain.

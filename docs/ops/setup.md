@@ -5,7 +5,8 @@ Status: live document; last updated 2027-01-01.
 Needs Rust (MSVC) and Python 3.12 in `.venv` with `requirements.txt`. The app itself
 uses no Python: `.venv` gives the OpenVINO libraries, and runs `bench/`, the tests and the
 package build. The models are not in the repository: `python fetch_models.py` downloads them
-into `models/` from the release, and leaves alone any trained here. Training has its own environment, see
+into `models/` from the release, the voice into `models/speech/` from PyPI, and leaves alone
+any trained here. Training has its own environment, see
 [training](../architecture/training.md).
 
 ## Run the app
@@ -22,7 +23,8 @@ The app writes `result.txt` (overwritten at each start), `app.log` and `profiles
 |---|---|---|
 | `cargo test --workspace` | `rust/` | logic of core, capture and app |
 | `cargo test --release -p lumina-core -- --ignored` | `rust/` | real models on the drawn bands of `tests/bands/` |
-| `cargo test -p lumina-app -- --ignored` | `rust/` | pictures of the screens, into `LUMINA_SHOTS` |
+| `cargo test -p lumina-app -- --ignored` | `rust/` | pictures of the screens, into `LUMINA_SHOTS`; plays a spoken line |
+| `cargo test --release -p lumina-speech -- --ignored` | `rust/` | the voice, against the files in `models/speech/` |
 | `pytest` | root | quick Python tests |
 | `pytest -m ""` | root | also the binding, the reader and the generator; a few minutes |
 | `pytest training -m ""` | root, in `train_env/venv` | training tools; a few minutes |

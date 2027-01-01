@@ -53,6 +53,11 @@ impl Files {
         }
     }
 
+    /// The folder of the voice's files, which are loaded only when a line is to be read.
+    pub fn voice(&self) -> PathBuf {
+        self.models.join("speech")
+    }
+
     pub fn missing(&self) -> Vec<PathBuf> {
         let recognizers = Language::ALL.map(Language::recognizer_file);
         std::iter::once(DETECTOR.to_string())

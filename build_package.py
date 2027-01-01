@@ -8,10 +8,12 @@ import importlib.util
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
 
+import fetch_models
 from languages import LANGUAGES
 
 ROOT = Path(__file__).resolve().parent
@@ -23,8 +25,8 @@ TRIPLE = "x86_64-pc-windows-msvc"
 # The same list as LIBRARIES in rust/app/src/paths.rs.
 LIBRARIES = ("openvino.dll", "openvino_c.dll", "openvino_intel_cpu_plugin.dll",
              "openvino_onnx_frontend.dll", "tbb12.dll")
-# The C++ runtime OpenVINO needs, which not every computer has.
-RUNTIME = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+# The C++ runtime OpenVINO and ONNX Runtime need, which not every computer has.
+RUNTIME = ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 LICENCE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
 
 # For crates that publish no licence file.
@@ -105,6 +107,8 @@ def package_files():
         (ROOT / "models" / detector, f"models/{detector}"),
         *((ROOT / "models" / language.recognizer, f"models/{language.recognizer}")
           for language in LANGUAGES.values()),
+        *((ROOT / "models" / "speech" / name, f"models/speech/{name}")
+          for name in fetch_models.voice_files()),
         *((engine / name, f"openvino/{name}") for name in LIBRARIES),
         *((system / name, name) for name in RUNTIME),
     ]
@@ -169,14 +173,29 @@ def parts():
     licences = next(openvino.parent.glob("openvino-*.dist-info")) / "licenses"
     apache = read(licences / "LICENSE")
     engine = [apache, *(read(path) for path in sorted((licences / "licensing").glob("*.txt")))]
+    speech = RUST / "speech"
+    runtime = ROOT / "models" / "speech" / "onnxruntime"
+    if not runtime.is_dir():
+        sys.exit("the licence of ONNX Runtime is missing: run fetch_models.py")
+    built = crates()
+    quickjs = next(Path(package["manifest_path"]).parent for package in built
+                   if package["name"] == "rquickjs-sys") / "quickjs"
     found = [
+        ("ViVut 1.0.1: the voice and its reading rules, ported (Apache-2.0), "
+         "https://github.com/toantranct/vivut-tts",
+         [read(speech / "NOTICE"), read(speech / "LICENSE-ViVut")]),
+        ("sea-g2p dictionary, its Thai and Indonesian tables removed (Apache-2.0; its English "
+         "entries are the output of espeak-ng, GPL-3), https://github.com/pnnbao97/sea-g2p", [apache]),
+        ("ONNX Runtime 1.31.0 (MIT), https://github.com/microsoft/onnxruntime",
+         [read(runtime / "LICENSE"), read(runtime / "ThirdPartyNotices.txt")]),
+        ("QuickJS-ng (MIT), https://github.com/quickjs-ng/quickjs", licence_texts(quickjs)),
         ("OpenVINO and oneTBB, Intel and others (Apache-2.0)", engine),
         ("PP-OCRv5 models from PaddleOCR, the recognizer trained further (Apache-2.0)", [apache]),
         ("Vietnamese recognizer by dekthedev, from a PaddleOCR model, trained further (Apache-2.0)", [apache]),
         ("OpenCV, its rectangle code ported (Apache-2.0)", [apache]),
         ("Microsoft Visual C++ runtime, redistributed under the Visual Studio licence terms", []),
     ]
-    for crate in crates():
+    for crate in built:
         texts = licence_texts(Path(crate["manifest_path"]).parent)
         spdx = crate["license"] or "see its repository"
         title = f"{crate['name']} {crate['version']} ({spdx}), {crate['repository'] or 'crates.io'}"
@@ -190,8 +209,45 @@ def parts():
 def rust_flags(home, root):
     """Flags that keep this machine's folders out of the exe, as CARGO_ENCODED_RUSTFLAGS."""
     flags = [f"--remap-path-prefix={home}=~", f"--remap-path-prefix={root}=.",
-             "-Clink-arg=/PDBALTPATH:lumina.pdb"]
+             "-Clink-arg=/PDBALTPATH:lumina.pdb",
+             # ONNX Runtime is built against it; on the processor it is never called.
+             "-Clink-arg=/DELAYLOAD:DirectML.dll", "-Clink-arg=delayimp.lib"]
     return "\x1f".join(flags)
+
+
+def imports(program):
+    """The libraries a Windows program will not start without, in lower case."""
+    data = program.read_bytes()
+    header = struct.unpack_from("<I", data, 0x3C)[0]
+    count, optional_size = struct.unpack_from("<H12xH", data, header + 6)
+    optional = header + 24
+    sections = [struct.unpack_from("<IIII", data, optional + optional_size + 40 * i + 8)
+                for i in range(count)]
+
+    def place(address):
+        for _, start, size, raw in sections:
+            if start <= address < start + size:
+                return address - start + raw
+        raise ValueError(f"{program}: not a program that can be read")
+
+    entry = place(struct.unpack_from("<I", data, optional + 112 + 8)[0])
+    found = set()
+    while name := struct.unpack_from("<I", data, entry + 12)[0]:
+        start = place(name)
+        found.add(data[start:data.index(b"\0", start)].decode().lower())
+        entry += 20
+    return found
+
+
+def faults(imported, content, home, shipped):
+    """Why a built program must not be given out."""
+    found = [f"it needs {name}, which is not in the package"
+             for name in sorted(imported)
+             if name.startswith(("msvcp", "vcruntime", "directml")) and name not in shipped]
+    folder = str(home).replace("\\", "/").lower().encode()
+    if folder in content.replace(b"\\", b"/").lower():
+        found.append("it holds the folder of the user who built it")
+    return found
 
 
 def build():
@@ -204,6 +260,10 @@ def build():
 def main():
     out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist"
     build()
+    exe = TARGET / "release" / "lumina.exe"
+    found = faults(imports(exe), exe.read_bytes(), Path.home(), RUNTIME)
+    if found:
+        sys.exit("not packaged:\n  " + "\n  ".join(found))
     folder = out / NAME
     gather(folder, package_files())
     (folder / "NOTICE.txt").write_text(notice(parts()), encoding="utf-8")

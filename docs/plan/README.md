@@ -25,6 +25,7 @@ Status: live document; last updated 2027-01-01.
 | Interface in iced, without a web view | done 2026-12-31, see [ui](../architecture/ui.md) |
 | Subtitle over the game | done 2026-12-31, see [subtitle-overlay](../architecture/subtitle-overlay.md) |
 | Vietnamese subtitles | done 2026-12-31, see [languages](../architecture/languages.md) |
+| Vietnamese subtitles read aloud | done 2027-01-01, see [speech](../architecture/speech.md) |
 
 ## Open items
 

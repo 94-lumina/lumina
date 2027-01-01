@@ -1,0 +1,107 @@
+Status: done 2027-01-01; tried and accepted by the owner.
+
+# Reading subtitles aloud
+
+Vietnamese text is spoken by a synthetic voice while the owner plays. The speaker takes
+Vietnamese text and does not care where it came from: read from the screen now, translated from
+English later (translation is not built).
+
+Not here: other languages' voices, lowering the game's sound, mood tags, streaming.
+
+## The engine
+
+ViVut 1.0 in Rust, ported by a spike of the owner's (`VI-speech`) that reads as the Python
+package does (same token ids). Its code is copied into `rust/speech`, with its licence and
+notice: the repository must build on its own.
+
+| Way | For | Against |
+|---|---|---|
+| **ONNX Runtime, as the spike (chosen)** | works and is compared with Python | a second engine beside OpenVINO; `ort` is a release candidate |
+| The voice model on OpenVINO | one engine, smaller | the model does not load there as it is (tried); it would have to be converted |
+| A program of its own | its faults cannot stop the app | two processes to connect and package |
+
+Rough cost, as the spike measured it: tens of milliseconds a line, about 0.1 GB of RAM, about
+80 MB more to download. The prebuilt ONNX Runtime asks for a processor with AVX2 (not tried on
+one without).
+
+## What is spoken, and when
+
+- A line is spoken when it is **first shown**. The recorded text is better, but exists only
+  once the subtitle has left.
+- Only while the switch is on (off at first) and the subtitle language is Vietnamese.
+- What is spoken is not what is shown: brackets with their contents and a leading `- ` are
+  left out. A line with nothing left is silent. Shown and recorded text do not change.
+- A mark read wrong is heard as a wrong tone.
+
+## Queue
+
+Lines are spoken in order. While one waits, the one playing is hurried, from where it is, to
+about 1.4 times its speed, **keeping the pitch** (time stretching of the made audio, not the
+voice model's `speed`, which cannot change a line already made). **No line is ever dropped** to
+catch up (the owner's choice), so in fast dialogue the voice may run behind the screen.
+
+Pausing, changing the subtitle language, choosing a window and switching off stop the voice and
+forget what waits. The voice is loaded for the first line; one that did not load is tried again
+after switching off and on.
+
+## Settings
+
+Switch, voice (`vm_adam` at first; also `vf_mai_anh`, `vm_duc_tri`, `vf_kim_thanh`), speed,
+volume; kept in `profiles.json` (`speech`), for all profiles. Both windows show them while the
+subtitle language is Vietnamese.
+
+## Parts
+
+    rust/speech  lumina-speech: text in, samples out (the spike), spoken text, queue, stretching
+    rust/app     hands each newly shown line to the voice's thread, plays, shows the settings
+    rust/core    knows nothing of the voice; it only keeps the settings
+
+The speaker runs on its own thread, so reading the screen never waits for it. If the voice
+cannot load or fails, it is logged and shown; reading goes on.
+
+Sound is played with `rodio`; the stretching is the project's own (`stretch.rs`), short enough
+not to need a crate.
+
+## Files and licences
+
+The voice model, voices and dictionary are not in git and are not released by this repository:
+`fetch_models.py` takes them from their owners' packages on PyPI (`vivut` 1.0.1, `sea-g2p`
+0.13.1), each pinned by its checksum, and the package carries them. The tables derived from
+ViVut (`rust/speech/data/frontend.json`) are in the repository and built into the program;
+`rust/speech/export/export_for_rust.py` makes them again, with the expected ids of the tests,
+when the version of ViVut changes. The owner chose this over a release of our own.
+
+| What | Terms, listed in `NOTICE.md` and the package |
+|---|---|
+| ViVut code, model, voices | Apache-2.0 |
+| `sea-g2p` library; Vietnamese entries of its dictionary | Apache-2.0 |
+| English entries of the dictionary | the output of espeak-ng (GPL-3), see below |
+| ONNX Runtime, QuickJS | MIT |
+
+The Thai and Indonesian tables are removed, as they hold data that asks for credit.
+
+**English entries:** the dictionary's author vouches only for the Vietnamese ones. Of 3,000
+English words drawn at random, all were spelled in phonemes exactly as espeak-ng (`en-us`) says
+them. GNU's FAQ holds that a program's output is in general not under its licence. The owner
+ships the file as it is and says where it comes from. Before the app is ever sold, replace
+these entries (the CMU dictionary is a candidate).
+
+## In the package
+
+The exe is linked against `DirectML.dll`, as the only prebuilt ONNX Runtime for Windows is.
+It is loaded only when called (`/DELAYLOAD`), which on the processor is never, so the package
+does not carry it. `msvcp140_1.dll` is carried for ONNX Runtime.
+
+## Required tests
+
+- Token ids equal those of the Python package (brought from the spike).
+- Spoken text: brackets, leading dash, a line that is only a caption, Vietnamese letters.
+- Queue, against a fake voice and output: order; hurried only while one waits; none is
+  dropped; switched off or another language, nothing is spoken.
+- Time stretching: shorter by the factor, the pitch unchanged.
+- A voice that fails to load is reported and reading goes on.
+
+## Accepted when
+
+The owner plays with it: the voice follows the subtitles, hurried lines are still understood,
+and the game does not suffer.

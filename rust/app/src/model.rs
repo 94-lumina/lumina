@@ -4,7 +4,7 @@ use iced::widget::image::Handle;
 use lumina_core::language::Language;
 use lumina_core::{
     image::Bgr,
-    profiles::{Areas, Overlay},
+    profiles::{Areas, Overlay, Speech},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +37,7 @@ pub struct Snapshot {
     pub threads: usize,
     /// What the subtitle over the game shows.
     pub overlay: Overlay,
+    pub speech: Speech,
     pub profile: String,
     pub profiles: Vec<String>,
     pub areas: Areas,

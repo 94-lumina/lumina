@@ -30,3 +30,8 @@ history). Nothing here binds the owner: a new request overrides it.
 - 2027-01-01: the full measurement caches no pictures: drawing is a small share of the time,
   and stored video frames would fix the moments the app looks at, which changes what is
   measured. Proposed by the assistant, agreed by the owner.
+- 2027-01-01: the voice runs on ONNX Runtime beside OpenVINO: its model does not load on
+  OpenVINO as it is. Proposed by the assistant, agreed by the owner.
+- 2027-01-01: the voice's dictionary ships with its English entries, which are espeak-ng's
+  output; to be replaced before the app is ever sold ([speech](architecture/speech.md)).
+  Decided by the owner.

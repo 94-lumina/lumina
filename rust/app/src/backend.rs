@@ -2,14 +2,14 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{mpsc::Sender, Arc, Mutex, MutexGuard, PoisonError},
     thread::JoinHandle,
 };
 
 use iced::futures::channel::mpsc::UnboundedSender;
 use lumina_capture::WindowInfo;
 use lumina_core::language::Language;
-use lumina_core::profiles::{Align, Areas, Overlay, SubtitlePlace};
+use lumina_core::profiles::{Align, Areas, Overlay, Speech, SubtitlePlace};
 use lumina_overlay::{
     geometry::Place,
     subtitle::{self, Anchor, Block, Subtitle},
@@ -26,6 +26,7 @@ use crate::{
     reading::{News, Shared, DIED},
     result_file::ResultFile,
     session::{Result, Session},
+    speech::Order,
     view::{format, Backend},
 };
 
@@ -80,6 +81,8 @@ pub struct App {
     pub shared: Arc<Shared>,
     pub reader: Mutex<Option<JoinHandle<()>>>,
     signals: UnboundedSender<Signal>,
+    /// Orders to the voice's thread.
+    voice: Sender<Order>,
     log: PathBuf,
 }
 
@@ -92,16 +95,24 @@ fn listed(window: WindowInfo) -> Listed {
 }
 
 impl App {
-    pub fn new(inner: Inner, signals: UnboundedSender<Signal>, log: PathBuf) -> Self {
+    pub fn new(
+        inner: Inner,
+        signals: UnboundedSender<Signal>,
+        voice: Sender<Order>,
+        log: PathBuf,
+    ) -> Self {
         let shared = Arc::new(Shared::default());
         shared.set_areas(inner.session.areas().clone());
         shared.set_threads(inner.session.threads());
         shared.set_language(inner.session.language());
+        // The voice's thread ends only with the program.
+        let _ = voice.send(Order::Choose(inner.session.speech()));
         Self {
             inner: Mutex::new(inner),
             shared,
             reader: Mutex::new(None),
             signals,
+            voice,
             log,
         }
     }
@@ -243,6 +254,11 @@ impl App {
                     self.tell(Signal::Subtitle);
                 }
                 if !done {
+                    if self.shared.language() == Language::Vietnamese
+                        && self.lock().session.speech().on
+                    {
+                        self.order(Order::Say(entry.text));
+                    }
                     return;
                 }
             }
@@ -256,6 +272,12 @@ impl App {
         if gone {
             self.tell(Signal::Changed);
         }
+    }
+
+    /// Tells the voice's thread.
+    fn order(&self, order: Order) {
+        // It ends only with the program.
+        let _ = self.voice.send(order);
     }
 
     /// Stops the reader and closes result.txt; for the end of the program.
@@ -286,6 +308,7 @@ impl Backend for Arc<App> {
             out_of_reach: inner.window.is_some() && inner.out_of_reach,
             paused: self.shared.paused(),
             overlay: inner.session.overlay(),
+            speech: inner.session.speech(),
             language: inner.session.language(),
             threads: inner.session.threads(),
             profile: inner.session.profile().to_string(),
@@ -332,13 +355,24 @@ impl Backend for Arc<App> {
             inner.error = None;
         }
         self.shared.watch(id);
+        self.order(Order::Silence);
         self.tell(Signal::Input(Input::Watching));
         Ok(())
     }
 
     fn set_paused(&mut self, paused: bool) {
         self.shared.pause(paused);
+        if paused {
+            self.order(Order::Silence);
+        }
         self.tell(Signal::Changed);
+    }
+
+    fn set_speech(&mut self, speech: Speech) -> Result<()> {
+        self.lock().session.set_speech(&speech)?;
+        self.order(Order::Choose(speech));
+        self.tell(Signal::Changed);
+        Ok(())
     }
 
     fn set_overlay(&mut self, overlay: Overlay) -> Result<()> {
@@ -358,9 +392,13 @@ impl Backend for Arc<App> {
 
     fn set_language(&mut self, language: Language) -> Result<()> {
         let mut inner = self.lock();
+        let changed = inner.session.language() != language;
         inner.session.set_language(language)?;
         self.shared.set_language(inner.session.language());
         drop(inner);
+        if changed {
+            self.order(Order::Silence);
+        }
         self.tell(Signal::Changed);
         Ok(())
     }
@@ -397,7 +435,11 @@ impl Backend for Arc<App> {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path};
+    use std::{
+        fs,
+        path::Path,
+        sync::mpsc::{channel, Receiver},
+    };
 
     use iced::futures::channel::mpsc::{unbounded, UnboundedReceiver};
 
@@ -412,7 +454,13 @@ mod tests {
     }
 
     fn app(folder: &Path) -> (Arc<App>, UnboundedReceiver<Signal>) {
+        let (app, told, _) = app_with_voice(folder);
+        (app, told)
+    }
+
+    fn app_with_voice(folder: &Path) -> (Arc<App>, UnboundedReceiver<Signal>, Receiver<Order>) {
         let (signals, told) = unbounded();
+        let (voice, lines) = channel();
         let inner = Inner {
             session: Session::open(&folder.join("profiles.json")).unwrap(),
             window: None,
@@ -423,10 +471,8 @@ mod tests {
             history: Default::default(),
             display: Default::default(),
         };
-        (
-            Arc::new(App::new(inner, signals, folder.join("app.log"))),
-            told,
-        )
+        let app = App::new(inner, signals, voice, folder.join("app.log"));
+        (Arc::new(app), told, lines)
     }
 
     fn drain(told: &mut UnboundedReceiver<Signal>) -> Vec<Signal> {
@@ -452,6 +498,39 @@ mod tests {
         app.finish();
         let written = fs::read_to_string(folder.join("result.txt")).unwrap();
         assert!(written.contains("The old bridge"), "{written}");
+    }
+
+    #[test]
+    fn a_newly_shown_vietnamese_line_is_handed_to_the_voice_while_switched_on() {
+        let folder = folder("spoken");
+        let (mut app, _told, orders) = app_with_voice(&folder);
+        let said = |done| News::Subtitle {
+            entry: Box::new(sample(|e| e.done = done)),
+            done,
+        };
+        let drain = || orders.try_iter().collect::<Vec<Order>>();
+        // The voice is told the choices from the start.
+        assert_eq!(drain(), [Order::Choose(Speech::default())]);
+        app.set_language(Language::Vietnamese).unwrap();
+        app.heard(said(false));
+        assert_eq!(drain(), [Order::Silence], "off at first");
+        let on = Speech {
+            on: true,
+            ..Speech::default()
+        };
+        app.set_speech(on.clone()).unwrap();
+        app.heard(said(false));
+        app.heard(said(true));
+        let line = Order::Say(sample(|_| {}).text);
+        assert_eq!(drain(), [Order::Choose(on.clone()), line]);
+        assert_eq!(app.state().speech, on);
+        app.set_language(Language::Vietnamese).unwrap();
+        assert_eq!(drain(), [], "the language in use, chosen again");
+        app.set_paused(true);
+        assert_eq!(drain(), [Order::Silence]);
+        app.set_language(Language::English).unwrap();
+        app.heard(said(false));
+        assert_eq!(drain(), [Order::Silence], "English is not read");
     }
 
     #[test]

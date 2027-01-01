@@ -40,7 +40,10 @@ def test_the_package_has_the_files_the_app_looks_for():
     looked_for |= {f"models/{name}" for name in (detector, *recognizers)}
     placed = {destination for _, destination in build_package.package_files()}
     assert len(looked_for) == 8 and looked_for <= placed
-    assert {"lumina.exe", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"} <= placed
+    assert {"lumina.exe", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"} <= placed
+    voice = {"model.onnx", "vocab.json", "sea_g2p.bin", "vm_adam.bin", "vf_mai_anh.bin",
+             "vm_duc_tri.bin", "vf_kim_thanh.bin"}
+    assert {f"models/speech/{name}" for name in voice} <= placed
 
 
 def test_the_app_and_the_tools_know_the_same_languages():
@@ -72,6 +75,36 @@ def test_the_exe_is_built_without_the_folders_of_this_machine():
     assert "--remap-path-prefix=C:\\Users\\Some One=~" in flags
     assert "--remap-path-prefix=D:\\work\\repo=." in flags
     assert "-Clink-arg=/PDBALTPATH:lumina.pdb" in flags
+
+
+def test_the_exe_starts_without_directml():
+    # The app reads on the processor: the library ONNX Runtime was built against is never used.
+    flags = build_package.rust_flags(Path("C:/Users/Some One"), Path("D:/work/repo")).split("\x1f")
+    assert "-Clink-arg=/DELAYLOAD:DirectML.dll" in flags and "-Clink-arg=delayimp.lib" in flags
+
+
+def test_what_the_exe_imports_is_read():
+    assert "kernel32.dll" in build_package.imports(Path(sys.executable))
+
+
+def test_a_package_that_would_not_start_or_tells_of_its_maker_is_refused():
+    home = Path("C:/Users/Some One")
+    shipped = ["msvcp140.dll"]
+    assert build_package.faults({"kernel32.dll", "msvcp140.dll"}, b"nothing", home, shipped) == []
+    for imported, content, said in (
+        ({"msvcp140_1.dll"}, b"", "msvcp140_1.dll"),
+        ({"directml.dll"}, b"", "directml.dll"),
+        (set(), b"x C:\\Users\\some one\\.cargo", "folder"),
+        (set(), b"x c:/users/Some One/.cargo", "folder"),
+    ):
+        faults = build_package.faults(imported, content, home, shipped)
+        assert len(faults) == 1 and said in faults[0], faults
+
+
+def test_the_notice_covers_the_voice():
+    titles = " | ".join(title for title, _ in build_package.parts())
+    for name in ("ViVut", "sea-g2p", "espeak-ng", "ONNX Runtime", "QuickJS"):
+        assert name in titles, name
 
 
 def test_the_notice_covers_the_crate_we_patched():

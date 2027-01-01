@@ -63,6 +63,12 @@ impl Backend for Fake {
         self.state.overlay = overlay;
         Ok(())
     }
+    fn set_speech(&mut self, speech: Speech) -> Result<(), String> {
+        self.calls
+            .push(format!("speech {} {}", speech.on, speech.voice));
+        self.state.speech = speech;
+        Ok(())
+    }
     fn set_threads(&mut self, threads: usize) -> Result<(), String> {
         self.calls.push(format!("threads {threads}"));
         self.state.threads = threads;
@@ -336,4 +342,44 @@ fn a_tick_of_the_overlay_goes_to_the_app() {
     run(&mut view, &mut fake, [Message::Overlay(off)]);
     assert_eq!(fake.calls, ["overlay text false"]);
     assert_eq!(view.state.overlay, off);
+}
+
+#[test]
+fn a_choice_about_reading_aloud_is_asked_for_and_shown() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    let on = Speech {
+        on: true,
+        ..Speech::default()
+    };
+    run(&mut view, &mut fake, [Message::Speech(on.clone())]);
+    assert_eq!(fake.calls, ["speech true vm_adam"]);
+    assert_eq!(view.state.speech, on);
+}
+
+#[test]
+fn a_slider_is_kept_once_it_is_let_go() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    let at = |speed| Speech {
+        on: true,
+        speed,
+        ..Speech::default()
+    };
+    let moved = [
+        Message::SlidingSpeech(at(1.1)),
+        Message::SlidingSpeech(at(1.2)),
+    ];
+    run(&mut view, &mut fake, moved);
+    assert!(fake.calls.is_empty());
+    assert_eq!(view.sliding, Some(at(1.2)));
+    // Let go, then the pointer leaves.
+    run(
+        &mut view,
+        &mut fake,
+        [Message::SlidSpeech, Message::SlidSpeech],
+    );
+    assert_eq!(fake.calls, ["speech true vm_adam"]);
+    assert_eq!(view.state.speech, at(1.2));
+    assert_eq!(view.sliding, None);
 }

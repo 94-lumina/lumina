@@ -16,6 +16,7 @@ packaged = []
 lumina-core = { path = "../core" }
 lumina-capture = { path = "../capture" }
 lumina-overlay = { path = "../overlay" }
+lumina-speech = { path = "../speech" }
 # Drawn on the processor (`tiny-skia`), without the graphics card.
 iced = { version = "0.14", default-features = false, features = [
     "tiny-skia",
@@ -26,6 +27,8 @@ iced = { version = "0.14", default-features = false, features = [
 serde.workspace = true
 serde_json.workspace = true
 tray-icon = "0.27"
+# Playing the voice; no decoders and no recording.
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
 
 [dev-dependencies]
 iced_test = "0.14"

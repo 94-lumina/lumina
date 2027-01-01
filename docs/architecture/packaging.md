@@ -23,13 +23,14 @@ The owner chose the first, and to remove the Python app only after using the pac
 
     dist\Lumina\
       lumina.exe
-      msvcp140.dll  vcruntime140.dll  vcruntime140_1.dll   (OpenVINO needs them)
+      msvcp140.dll  msvcp140_1.dll  vcruntime140.dll  vcruntime140_1.dll
       models\    ch_PP-OCRv5_det_mobile.onnx  subtitle_rec_en.onnx  subtitle_rec_vi.onnx
+      models\speech\  the voice's files (see speech.md)
       openvino\  openvino.dll  openvino_c.dll  openvino_intel_cpu_plugin.dll
                  openvino_onnx_frontend.dll  tbb12.dll
       NOTICE.txt
 
-and `dist\Lumina.zip` of it. About 100 MB.
+and `dist\Lumina.zip` of it. About 190 MB, 70 MB zipped.
 
 ## Parts
 
@@ -45,9 +46,14 @@ and `dist\Lumina.zip` of it. About 100 MB.
   lives in `capture`, the only crate with `unsafe`. A reader thread that panics is logged and
   shown in the window.
 - **NOTICE.txt:** OpenVINO, oneTBB, PaddleOCR models and OpenCV (rectangle code) under
-  Apache-2.0 with its text; the Rust crates built in (the patched one too), with their licences; the
+  Apache-2.0 with its text; ViVut, the sea-g2p dictionary, ONNX Runtime and QuickJS; the Rust crates built in (the patched one too), with their licences; the
   Microsoft C++ runtime.
 - `%USERPROFILE%\SubtitleReader\` stays, so profiles carry over from the Python app.
+
+## Before it is zipped
+
+The build stops if the exe needs a C++ runtime library that is not carried or cannot start
+without `DirectML.dll`, or if it holds the folder of the user who built it.
 
 ## Required tests
 

@@ -4,7 +4,7 @@ pub mod format;
 
 use lumina_core::language::Language;
 use lumina_core::{
-    profiles::{Areas, Overlay, DEFAULT_NAME},
+    profiles::{Areas, Overlay, Speech, DEFAULT_NAME},
     regions::Region,
 };
 
@@ -30,6 +30,7 @@ pub trait Backend {
     fn set_threads(&mut self, threads: usize) -> Result<(), String>;
     fn set_language(&mut self, language: Language) -> Result<(), String>;
     fn set_overlay(&mut self, overlay: Overlay) -> Result<(), String>;
+    fn set_speech(&mut self, speech: Speech) -> Result<(), String>;
     fn choose_profile(&mut self, name: &str) -> Result<(), String>;
     fn create_profile(&mut self, name: &str) -> Result<(), String>;
     fn delete_profile(&mut self) -> Result<(), String>;
@@ -61,6 +62,11 @@ pub enum Message {
     Threads(usize),
     Language(Language),
     Overlay(Overlay),
+    Speech(Speech),
+    /// A slider about reading aloud is being moved.
+    SlidingSpeech(Speech),
+    /// It was let go, or left.
+    SlidSpeech,
     EnterGame,
     Reopen,
     ShowAreas,
@@ -113,6 +119,8 @@ pub struct View {
     pub asking: bool,
     /// The history row whose measurements are open.
     pub open: Option<String>,
+    /// What the sliders show until it is kept.
+    pub sliding: Option<Speech>,
 }
 
 impl View {
@@ -185,6 +193,15 @@ impl View {
             Message::EnterGame => return Some(Effect::EnterGame),
             Message::Overlay(overlay) => {
                 self.change(backend, |app| app.set_overlay(overlay));
+            }
+            Message::Speech(speech) => {
+                self.change(backend, |app| app.set_speech(speech));
+            }
+            Message::SlidingSpeech(speech) => self.sliding = Some(speech),
+            Message::SlidSpeech => {
+                if let Some(speech) = self.sliding.take() {
+                    self.change(backend, |app| app.set_speech(speech));
+                }
             }
             Message::Threads(threads) => {
                 self.change(backend, |app| app.set_threads(threads));

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use iced::{mouse, Event, Point, Size};
 use iced_test::Simulator;
-use lumina_core::profiles::{Align, Overlay};
+use lumina_core::profiles::{Align, Overlay, Speech};
 
 use lumina_core::language::Language;
 
@@ -196,6 +196,49 @@ fn each_box_of_the_overlay_says_its_change_in_both_windows() {
 }
 
 #[test]
+fn reading_aloud_is_offered_for_vietnamese_and_its_choices_while_on() {
+    const SWITCH: &str = "Đọc phụ đề thành tiếng";
+    for popup in [false, true] {
+        let mut view = reader();
+        view.popup = popup;
+        assert!(!has(&view, SWITCH), "English is not read");
+        view.state.language = Language::Vietnamese;
+        let on = Speech {
+            on: true,
+            ..Speech::default()
+        };
+        assert!(says(&clicked(&view, SWITCH), &Message::Speech(on.clone())));
+        assert!(!has(&view, "Tốc độ") && !has(&view, "Âm lượng"));
+        view.state.speech = on;
+        assert!(has(&view, "Tốc độ") && has(&view, "Âm lượng"));
+        assert!(says(
+            &clicked(&view, SWITCH),
+            &Message::Speech(Speech::default())
+        ));
+    }
+}
+
+#[test]
+fn the_speed_slider_says_it_moves_and_then_that_it_is_let_go() {
+    let mut view_of = reader();
+    view_of.state.language = Language::Vietnamese;
+    view_of.state.speech.on = true;
+    let mut screen = shown(&view_of);
+    let label = screen.find("Tốc độ").unwrap().bounds();
+    // The slider lies to the right of its name.
+    screen.point_at(Point::new(label.x + label.width + 100.0, label.center_y()));
+    screen.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    let said: Vec<Message> = screen.into_messages().collect();
+    assert!(
+        matches!(said[..], [Message::SlidingSpeech(_), Message::SlidSpeech]),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn the_popup_leads_to_the_main_window_and_out() {
     let mut view = reader();
     view.popup = true;
@@ -350,6 +393,9 @@ fn pictures_of_the_screens() {
             })
         })
         .collect();
+    let mut aloud = line(|_| {});
+    aloud.state.language = Language::Vietnamese;
+    aloud.state.speech.on = true;
     let mut popup = line(|_| {});
     popup.popup = true;
     popup.failure = Some("Chưa lấy được ảnh: cửa sổ đang thu nhỏ.".into());
@@ -366,6 +412,7 @@ fn pictures_of_the_screens() {
         ("reader-open", &opened),
         ("reader-rows", &rows),
         ("popup", &popup),
+        ("reader-aloud", &aloud),
         ("areas", &named),
         ("areas-naming", &naming),
         ("areas-asking", &asking),

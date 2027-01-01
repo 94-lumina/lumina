@@ -1,0 +1,21 @@
+lumina-speech (rust/speech).
+
+Ported or copied from ViVut 1.0.1, Copyright 2026 The ViVut contributors, Apache License 2.0
+(see LICENSE-ViVut), https://github.com/toantranct/vivut-tts
+
+- src/frontend/*.rs and the streaming loop in src/engine.rs are ports (modified) of its Python code.
+- js/rules.js and js/python.js are unchanged copies of js/src/text/.
+- js/letters.js is a copy that was changed to run in QuickJS (named regex groups).
+- data/frontend.json holds constants and the pause network, exported from its code and weights.
+
+ViVut's own notice: this product is a modified version of Chotu-TTS v0.3 (Copyright 2026 KingNish,
+Apache License 2.0). Its voices were learnt from speech of VieNeu-TTS v3 Turbo (Copyright 2025-2026
+Pham Nguyen Ngoc Bao, Apache License 2.0). Its text processing builds on sea-g2p (Apache License 2.0).
+
+Shipped with an application:
+- sea-g2p library and dictionary, Apache License 2.0, https://github.com/pnnbao97/sea-g2p
+  (the dictionary is changed: its Thai and Indonesian tables are removed). Its author vouches
+  for the Vietnamese entries; the English ones are the output of espeak-ng (GPL-3).
+- ONNX Runtime, MIT License, https://github.com/microsoft/onnxruntime
+- QuickJS-ng (through rquickjs), MIT License
+- the other Rust dependencies listed in Cargo.lock, each under its own license

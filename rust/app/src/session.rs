@@ -4,7 +4,7 @@ use std::path::Path;
 
 use lumina_core::language::Language;
 use lumina_core::{
-    profiles::{Areas, Overlay, Profiles, SubtitlePlace, DEFAULT_NAME},
+    profiles::{Areas, Overlay, Profiles, Speech, SubtitlePlace, DEFAULT_NAME},
     regions::{Region, MAX_AREAS},
     Error,
 };
@@ -71,6 +71,14 @@ impl Session {
 
     pub fn set_overlay(&mut self, overlay: Overlay) -> Result<()> {
         self.store.set_overlay(overlay).map_err(said)
+    }
+
+    pub fn speech(&self) -> Speech {
+        self.store.speech()
+    }
+
+    pub fn set_speech(&mut self, speech: &Speech) -> Result<()> {
+        self.store.set_speech(speech).map_err(said)
     }
 
     /// Where the subtitle was dragged to over the watched program's window.

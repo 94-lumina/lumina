@@ -456,7 +456,8 @@ mod tests {
             display: Default::default(),
         };
         let (signals, _) = unbounded();
-        let app = Arc::new(App::new(inner, signals, folder.join("app.log")));
+        let (voice, _) = std::sync::mpsc::channel();
+        let app = Arc::new(App::new(inner, signals, voice, folder.join("app.log")));
         Ui::new(app, None).0
     }
 

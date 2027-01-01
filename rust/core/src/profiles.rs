@@ -37,6 +37,28 @@ pub enum Align {
     Right,
 }
 
+/// Whether subtitles are read aloud, by which voice and how.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Speech {
+    pub on: bool,
+    pub voice: String,
+    /// Of the voice itself, 0.5 to 2.
+    pub speed: f32,
+    /// 0 to 1.
+    pub volume: f32,
+}
+
+impl Default for Speech {
+    fn default() -> Self {
+        Self {
+            on: false,
+            voice: "vm_adam".into(),
+            speed: 1.0,
+            volume: 1.0,
+        }
+    }
+}
+
 /// What the subtitle over the game shows, and how it is aligned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Overlay {
@@ -80,7 +102,7 @@ pub struct Profiles {
     path: PathBuf,
     default_region: Region,
     /// The file as read: "profiles", "videos" (the Python app's), "programs", "bubbles",
-    /// "threads", "language", "overlay" and "overlays".
+    /// "threads", "language", "overlay", "overlays" and "speech".
     file: Map<String, Value>,
     set_aside: Option<PathBuf>,
 }
@@ -203,6 +225,35 @@ impl Profiles {
     pub fn set_threads(&mut self, threads: usize) -> Result<()> {
         let threads = threads.clamp(1, MOST_THREADS);
         self.file.insert("threads".into(), json!(threads));
+        self.write()
+    }
+
+    pub fn speech(&self) -> Speech {
+        let usual = Speech::default();
+        let kept = self.section("speech");
+        let value = |key: &str| kept.and_then(|kept| kept.get(key));
+        let number = |key: &str, usual: f32, least: f32, most: f32| {
+            let written = value(key).and_then(Value::as_f64);
+            written.map_or(usual, |number| (number as f32).clamp(least, most))
+        };
+        Speech {
+            on: value("on").and_then(Value::as_bool).unwrap_or(usual.on),
+            voice: value("voice")
+                .and_then(Value::as_str)
+                .map_or(usual.voice, str::to_string),
+            speed: number("speed", usual.speed, 0.5, 2.0),
+            volume: number("volume", usual.volume, 0.0, 1.0),
+        }
+    }
+
+    pub fn set_speech(&mut self, speech: &Speech) -> Result<()> {
+        let kept = json!({
+            "on": speech.on,
+            "voice": speech.voice,
+            "speed": speech.speed,
+            "volume": speech.volume,
+        });
+        self.file.insert("speech".into(), kept);
         self.write()
     }
 
@@ -368,6 +419,41 @@ mod tests {
 
     fn open(path: &Path) -> Profiles {
         Profiles::open(DEFAULT, path).unwrap()
+    }
+
+    #[test]
+    fn reading_aloud_is_off_until_chosen_and_kept() {
+        let path = scratch("speech");
+        let mut store = open(&path);
+        assert_eq!(store.speech(), Speech::default());
+        assert!(!store.speech().on);
+        let chosen = Speech {
+            on: true,
+            voice: "vf_mai_anh".into(),
+            speed: 1.25,
+            volume: 0.5,
+        };
+        store.set_speech(&chosen).unwrap();
+        assert_eq!(open(&path).speech(), chosen);
+    }
+
+    #[test]
+    fn nonsense_about_reading_aloud_is_put_right() {
+        let path = scratch("speech-bad");
+        std::fs::write(
+            &path,
+            r#"{"profiles": {}, "videos": {}, "speech": {"on": "yes", "voice": 3, "speed": 9, "volume": -1}}"#,
+        )
+        .unwrap();
+        let read = open(&path).speech();
+        assert_eq!(
+            read,
+            Speech {
+                speed: 2.0,
+                volume: 0.0,
+                ..Speech::default()
+            }
+        );
     }
 
     #[test]

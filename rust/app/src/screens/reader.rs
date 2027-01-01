@@ -1,11 +1,14 @@
 //! The window to read, the subtitle on screen and the history.
 
 use iced::{
-    widget::{button, checkbox, column, container, pick_list, row, scrollable, space, text},
+    widget::{
+        button, checkbox, column, container, mouse_area, pick_list, row, scrollable, slider, space,
+        text,
+    },
     Element, Fill,
 };
 use lumina_core::language::Language;
-use lumina_core::profiles::{Align, Overlay};
+use lumina_core::profiles::{Align, Overlay, Speech};
 
 use super::{control, icon, PAUSE, PLAY};
 use crate::{
@@ -97,10 +100,12 @@ pub fn view(view: &View) -> Element<'_, Message> {
             .push(threads(view.state.threads))
             .push(text(THREADS_NOTE).size(style::SMALL).color(style::MUTED));
     }
-    all.push(over_game(view.state.overlay))
-        .push(subtitle(view))
-        .push(history(view))
-        .into()
+    all = all.push(over_game(view.state.overlay));
+    if view.state.language == Language::Vietnamese {
+        let shown = view.sliding.as_ref().unwrap_or(&view.state.speech);
+        all = all.push(reading_aloud(shown));
+    }
+    all.push(subtitle(view)).push(history(view)).into()
 }
 
 /// What the subtitle over the game shows, and how it is aligned.
@@ -151,6 +156,97 @@ fn over_game<'a>(chosen: Overlay) -> Element<'a, Message> {
     column![text("Phụ đề trong game"), aligns, boxes]
         .spacing(8)
         .into()
+}
+
+/// A voice as the list names it.
+#[derive(Clone, Copy, PartialEq)]
+struct Voice {
+    name: &'static str,
+    label: &'static str,
+}
+
+impl std::fmt::Display for Voice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str(self.label)
+    }
+}
+
+const VOICES: [Voice; 4] = [
+    Voice {
+        name: "vm_adam",
+        label: "Nam miền Nam",
+    },
+    Voice {
+        name: "vf_kim_thanh",
+        label: "Nữ miền Nam",
+    },
+    Voice {
+        name: "vm_duc_tri",
+        label: "Nam miền Bắc",
+    },
+    Voice {
+        name: "vf_mai_anh",
+        label: "Nữ miền Bắc",
+    },
+];
+
+/// Whether subtitles are read aloud, and while they are, how.
+fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
+    let change = |change: fn(&mut Speech, f32)| {
+        move |value| {
+            let mut speech = chosen.clone();
+            change(&mut speech, value);
+            Message::SlidingSpeech(speech)
+        }
+    };
+    let switch = checkbox(chosen.on)
+        .label("Đọc phụ đề thành tiếng")
+        .on_toggle(move |on| {
+            Message::Speech(Speech {
+                on,
+                ..chosen.clone()
+            })
+        });
+    if !chosen.on {
+        return switch.into();
+    }
+    let named = VOICES.into_iter().find(|voice| voice.name == chosen.voice);
+    let voice = pick_list(VOICES, named, move |voice: Voice| {
+        Message::Speech(Speech {
+            voice: voice.name.into(),
+            ..chosen.clone()
+        })
+    })
+    .width(Fill)
+    .padding(style::CONTROL)
+    .style(style::picker);
+    let speed = slider(
+        0.8..=1.6,
+        chosen.speed,
+        change(|speech, speed| speech.speed = speed),
+    )
+    .step(0.1_f32)
+    .on_release(Message::SlidSpeech);
+    let volume = slider(
+        0.0..=1.0,
+        chosen.volume,
+        change(|speech, volume| speech.volume = volume),
+    )
+    .step(0.1_f32)
+    .on_release(Message::SlidSpeech);
+    // Kept when let go. The arrow keys and the wheel change a slider without that, so also when
+    // the pointer leaves it, which they need it over.
+    let speed = mouse_area(speed).on_exit(Message::SlidSpeech);
+    let volume = mouse_area(volume).on_exit(Message::SlidSpeech);
+    // Two rows only: the history below needs the room.
+    column![
+        row![switch, voice].spacing(12).align_y(iced::Center),
+        row![text("Tốc độ"), speed, text("Âm lượng"), volume]
+            .spacing(8)
+            .align_y(iced::Center),
+    ]
+    .spacing(8)
+    .into()
 }
 
 fn header(view: &View) -> Element<'_, Message> {
