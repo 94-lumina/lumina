@@ -36,7 +36,7 @@ pub fn view(view: &View) -> Element<'_, Message> {
         // No bubble and no key over a full screen game, whoever runs it.
         let (note, reopen) = if view.state.full_screen {
             (FULL_SCREEN, false)
-        } else if view.state.out_of_reach {
+        } else if view.state.out_of_reach() {
             (OUT_OF_REACH, true)
         } else {
             (HOTKEY, false)
@@ -67,7 +67,7 @@ const ARROW: f32 = 24.0;
 /// when minimized.
 fn windows(view: &View) -> Vec<Listed> {
     let mut windows = view.windows.clone();
-    if let Some(chosen) = &view.state.window {
+    if let Some(chosen) = view.state.window() {
         if !windows.iter().any(|window| window.id == chosen.id) {
             windows.insert(0, chosen.clone());
         }
@@ -77,7 +77,7 @@ fn windows(view: &View) -> Vec<Listed> {
 
 /// Every window, each named whole, over what lies under the field.
 fn window_list(view: &View) -> Element<'_, Message> {
-    let watched = view.state.window.as_ref().map(|window| window.id);
+    let watched = view.state.window().map(|window| window.id);
     let rows = column(windows(view).into_iter().map(|window| {
         let name = text(window.title)
             .width(Fill)
@@ -100,7 +100,7 @@ fn window_list(view: &View) -> Element<'_, Message> {
 }
 
 fn header(view: &View) -> Element<'_, Message> {
-    let chosen = view.state.window.as_ref();
+    let chosen = view.state.window();
     // A title is cut to the width there is for it; the open list has it whole.
     let picker = responsive(move |size| {
         let room = size.width - 2.0 * f32::from(style::CONTROL[1]) - ARROW;
@@ -122,7 +122,7 @@ fn header(view: &View) -> Element<'_, Message> {
     let paused = view.state.paused;
     let pause = view
         .state
-        .window
+        .window()
         .is_some()
         .then_some(Message::Pause(!paused));
     row![

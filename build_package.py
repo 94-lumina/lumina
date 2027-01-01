@@ -92,6 +92,13 @@ GENERIC = {"MIT": MIT, "BSD-3-Clause": BSD_3, "MPL-2.0": "https://www.mozilla.or
            "BSL-1.0": BSL_1}
 
 
+# The browser extension, loaded unpacked from the package's folder.
+EXTENSION = (
+    "manifest.json", "background.js", "bridge.js", "sites/captions.js", "sites/youtube.js",
+    "icons/16.png", "icons/32.png", "icons/48.png", "icons/128.png",
+)
+
+
 def installed(package):
     spec = importlib.util.find_spec(package)
     if spec is None:
@@ -114,6 +121,7 @@ def package_files():
         *((ROOT / "models" / "translation" / name, f"models/translation/{name}") for name in TRANSLATION),
         *((engine / name, f"openvino/{name}") for name in LIBRARIES),
         *((system / name, name) for name in RUNTIME),
+        *((ROOT / "browser-extension" / name, f"browser-extension/{name}") for name in EXTENSION),
     ]
 
 

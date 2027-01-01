@@ -7,6 +7,7 @@ pub mod ocr;
 pub mod profiles;
 pub mod reading;
 pub mod regions;
+pub mod sentences;
 
 /// Why reading failed.
 #[derive(Debug, thiserror::Error)]

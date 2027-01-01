@@ -14,6 +14,8 @@ Status: index.
 - [languages.md](languages.md): what the languages share and what is each one's own.
 - [speech.md](speech.md): reading Vietnamese subtitles aloud.
 - [translation.md](translation.md): English subtitles translated into Vietnamese.
+- [sources.md](sources.md): where subtitles come from: a game's screen, YouTube and later feeds.
+- [video-subtitles.md](video-subtitles.md): the Vietnamese drawn over a video's picture.
 - [packaging.md](packaging.md): the Rust app as a folder that runs elsewhere.
 - [training.md](training.md): the trained recognizer, how to reproduce it and its limits.
 - [system.md](system.md): accuracy pipeline, measured results, open items and verification.

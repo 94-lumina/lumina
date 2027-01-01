@@ -4,7 +4,8 @@ the owner tried, not yet on every generated clip.
 # Overview
 
 Live reader for English and Vietnamese subtitles: watches user-chosen areas of a game's window and shows
-each subtitle once, with exactly the right text.
+each subtitle once, with exactly the right text. It is to read subtitles from other sources too,
+such as YouTube in a browser (see [sources](architecture/sources.md)).
 
 ## Principles (set by the owner)
 

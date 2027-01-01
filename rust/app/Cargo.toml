@@ -15,6 +15,7 @@ packaged = []
 [dependencies]
 lumina-core = { path = "../core" }
 lumina-duck = { path = "../duck" }
+lumina-feed = { path = "../feed" }
 lumina-capture = { path = "../capture" }
 lumina-overlay = { path = "../overlay" }
 lumina-speech = { path = "../speech" }

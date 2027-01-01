@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Lumina",
+  "description": "Hands the subtitles of YouTube videos to Lumina on this computer, to be read aloud.",
+  "version": "0.1.0",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": { "default_title": "Lumina" },
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+ewDFixJqdp5NQi6+MG8Zy7T+dGiI9BHMGbgH9dxgkOsXHjeV0cB92bgmen4zF/lTFDfC4AHpG98R4LZxwR6/Z6l9tipbVNICW/EHX0o54eqE4E92KcPqqWu5wchimt/AQdxdYb7kzXDCbLpVwbfzjBaxfQ40mMku0zdA6XLgetlFB2tzV9Bg1dpaICVi7fE9FLT4hNZ25jL0RZlMpsrC7AlQGqUzr2dsSUlgb68RwFIDlBw1jZqmressiQrzZB9/Tca7c21irMVu0qrSfBz28PDXIlxCQQQtZCquXeFQQxQJkK6YJcNOqU70GxKnHTYlu2z/ZbIafOcsDPsO+2wJwIDAQAB",
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["sites/captions.js", "sites/youtube.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

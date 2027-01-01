@@ -46,6 +46,15 @@ def test_the_package_has_the_files_the_app_looks_for():
     assert {f"models/speech/{name}" for name in voice} <= placed
 
 
+def test_the_package_carries_the_whole_browser_extension_but_its_tests():
+    extension = ROOT / "browser-extension"
+    wanted = {f"browser-extension/{path.relative_to(extension).as_posix()}"
+              for path in extension.rglob("*") if path.is_file() and "tests" not in path.parts}
+    placed = {destination for _, destination in build_package.package_files()
+              if destination.startswith("browser-extension/")}
+    assert "browser-extension/manifest.json" in wanted and placed == wanted
+
+
 def test_the_app_and_the_tools_know_the_same_languages():
     modules = (ROOT / "rust" / "core" / "src" / "language").rglob("*.rs")
     codes = [

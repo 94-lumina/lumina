@@ -366,6 +366,17 @@ impl Profiles {
         self.write()
     }
 
+    /// Of the voice that reads a video, 0 to 1; apart from the game voice's.
+    pub fn video_volume(&self) -> f32 {
+        let written = self.file.get("video_volume").and_then(Value::as_f64);
+        written.map_or(1.0, |volume| (volume as f32).clamp(0.0, 1.0))
+    }
+
+    pub fn set_video_volume(&mut self, volume: f32) -> Result<()> {
+        self.file.insert("video_volume".into(), json!(volume));
+        self.write()
+    }
+
     pub fn overlay(&self) -> Overlay {
         let usual = Overlay::default();
         let kept = self.section("overlay");

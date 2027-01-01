@@ -37,3 +37,6 @@ history). Nothing here binds the owner: a new request overrides it.
   Decided by the owner.
 - 2027-01-01: the translation runs on ONNX Runtime, not CTranslate2, which its model is also
   released for: no third engine in the package. Chosen by the owner.
+- 2027-01-02: a video is read beside the game, switched on on its own page, not chosen in the
+  app in the game's place; when both have a line the game's goes next, the video neither paused
+  nor talked over. Decided by the owner ([sources](architecture/sources.md)).

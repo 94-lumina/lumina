@@ -51,8 +51,8 @@ after switching off and on.
 
 ## Lowering the game's sound
 
-While a line is read, the game can be made quieter ("Giảm âm game khi đọc", off at first; for
-all profiles), to 30 % of what it was (10 to 80 %), through Windows' volume mixer: nothing is
+While a line is read, the game can be made quieter ("Giảm âm game, video khi đọc", off at first;
+for all profiles), to 30 % of what it was (10 to 80 %), through Windows' volume mixer: nothing is
 done to the game itself, and it works on a game that runs as administrator.
 
 - Only the sounds of the watched window's program, on every output. Some programs play from a
@@ -70,6 +70,8 @@ done to the game itself, and it works on a game that runs as administrator.
 
 Switch, voice (`vm_adam` at first), speed, volume, the fillers not read and the lowering of the game; kept in `profiles.json` (`speech`), for
 all profiles. The switch is on the reader's screen, all of them in the settings.
+A video read from the browser has its own switch and volume (`video_volume`), set on the page
+([sources](sources.md)); the lowering above is for its sound too, which the page does itself.
 
 Each voice has **its own speed** (the voice model's `speed`), as they do not talk equally fast.
 Only a speed that differs from the usual one is kept, and a button goes back to it.

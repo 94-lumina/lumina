@@ -1,3 +1,4 @@
+use crate::source::Source;
 use lumina_core::language::Language;
 
 use super::{format::tests::sample, *};
@@ -59,7 +60,7 @@ impl Backend for Fake {
     }
     fn watch(&mut self, id: isize) -> Result<(), String> {
         self.calls.push(format!("watch {id}"));
-        self.state.window = Some(Self::game());
+        self.state.source = Some(Source::screen(Self::game()));
         Ok(())
     }
     fn set_paused(&mut self, paused: bool) {
@@ -169,7 +170,7 @@ fn a_window_is_picked_and_paused() {
 #[test]
 fn a_full_screen_game_cannot_be_gone_into() {
     let mut fake = Fake::new();
-    fake.state.window = Some(Fake::game());
+    fake.state.source = Some(Source::screen(Fake::game()));
     fake.state.full_screen = true;
     let view = View::new(false, &fake);
     assert!(!view.can_enter());

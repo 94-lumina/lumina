@@ -377,7 +377,7 @@ impl View {
     }
 
     pub fn can_enter(&self) -> bool {
-        self.state.window.is_some() && !self.state.full_screen
+        self.state.window().is_some() && !self.state.full_screen
     }
 }
 

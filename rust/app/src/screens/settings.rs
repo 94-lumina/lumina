@@ -341,7 +341,7 @@ fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
     all = all.push(beside(skip.into(), edit, Message::ShowFillers));
 
     let lower = checkbox(chosen.duck)
-        .label("Giảm âm game khi đọc")
+        .label("Giảm âm game, video khi đọc")
         .on_toggle(move |duck| {
             Message::Speech(Speech {
                 duck,
@@ -361,7 +361,7 @@ fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
         let shown = format!("{:.0}%", chosen.duck_level * 100.0);
         all = all.push(
             row![
-                text("Âm game còn"),
+                text("Âm nền còn"),
                 mouse_area(level).on_exit(Message::SlidSpeech),
                 text(shown).width(40),
             ]

@@ -38,8 +38,10 @@ Way of moving (**B, chosen by the owner**):
 
 ## Parts
 
-    rust/app/src        what knows no framework: session, reading, history, entry,
-                        result_file, log, stats, paths, mode, display
+    rust/app/src        what knows no framework: session, history, entry, result_file, log,
+                        stats, paths, mode
+      source/           where subtitles come from: the screen (reading, display; see sources.md)
+      pipeline.rs       what happens to a line, whatever its source
       model.rs          the state the interface is told
       backend.rs        the app behind the interface; signals from the other threads
       view/             what is shown (no window): state and update, texts, drag geometry
@@ -72,6 +74,9 @@ has a button that copies its text.
   trial did not fail without it either.
 - **Controls are of one height** (the owner): one padding and text size in `style.rs`.
 - **Icons** are from the icon font of Windows, not emoji.
+- **The app's icon** is drawn in `rust/app/icons/icon.svg`. From it are made `icon.ico` (the
+  exe), `icon-32.rgba` (window and tray) and the extension's `icons/` and button; a change to
+  the drawing is made to all of them.
 - **Area borders are filled bars,** not stroked paths: the renderer repaints what changed by a
   path's bounds without its stroke width, which left ghosts of old borders.
   Each side is one piece, dashes and all: every changed piece is repainted on its own, and

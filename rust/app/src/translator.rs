@@ -29,6 +29,8 @@ pub enum Request {
     },
     /// The lines so far are not what the next ones follow.
     Forget,
+    /// A model that did not load is to be tried again.
+    Retry,
 }
 
 pub trait Translate {
@@ -79,18 +81,24 @@ pub fn work<T: Translate>(
     let mut failed = false;
     let mut scenes: BTreeMap<usize, Vec<Heard>> = BTreeMap::new();
     for request in requests {
-        let Request::Line {
-            key,
-            area,
-            position,
-            text,
-            style,
-            names,
-        } = request
-        else {
-            scenes.clear();
-            failed = false;
-            continue;
+        let (key, area, position, text, style, names) = match request {
+            Request::Line {
+                key,
+                area,
+                position,
+                text,
+                style,
+                names,
+            } => (key, area, position, text, style, names),
+            Request::Forget => {
+                scenes.clear();
+                failed = false;
+                continue;
+            }
+            Request::Retry => {
+                failed = false;
+                continue;
+            }
         };
         let said = without_sounds(&text);
         if said.is_empty() {
@@ -102,7 +110,8 @@ pub fn work<T: Translate>(
             scene.truncate(at);
         } else if scene
             .last()
-            .is_some_and(|last| position - last.position > PAUSE)
+            // Backwards too: a video can be wound back.
+            .is_some_and(|last| (position - last.position).abs() > PAUSE)
         {
             scene.clear();
         }
@@ -258,6 +267,45 @@ mod tests {
         let (answers, told, _) = run(&[line(0, 1.0, "bad"), line(0, 2.0, "Hi.")], true);
         assert_eq!(answers, [None, Some("Hi.|casual|bad".into())]);
         assert_eq!(told, ["cannot translate it"]);
+    }
+
+    #[test]
+    fn a_model_that_did_not_load_is_tried_again_when_asked_and_the_scene_stays() {
+        let (send, receive) = channel();
+        for request in [
+            line(0, 1.0, "a"),
+            line(0, 2.0, "b"),
+            Request::Retry,
+            line(0, 3.0, "c"),
+        ] {
+            send.send(request).unwrap();
+        }
+        drop(send);
+        let answers = RefCell::new(Vec::new());
+        let mut loads = 0;
+        work(
+            receive,
+            || {
+                loads += 1;
+                if loads > 1 {
+                    Ok(Echo)
+                } else {
+                    Err("no model".into())
+                }
+            },
+            |_, _, translation| answers.borrow_mut().push(translation),
+            |_| {},
+        );
+        assert_eq!(
+            answers.into_inner(),
+            [None, None, Some("c|casual|a+b".into())]
+        );
+    }
+
+    #[test]
+    fn lines_from_later_in_a_video_are_not_what_an_earlier_one_follows() {
+        let requests = [line(0, 40.0, "Late."), line(0, 5.0, "Early.")];
+        assert_eq!(said(&requests)[1], "Early.|casual|");
     }
 
     #[test]

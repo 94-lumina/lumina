@@ -17,6 +17,13 @@ model into `models/translation/` from its own release, and leaves alone any trai
 The app writes `result.txt` (overwritten at each start), `app.log` and `profiles.json` in
 `%USERPROFILE%\SubtitleReader\`.
 
+## The browser extension
+
+In Edge: `edge://extensions`, turn on developer mode, "Load unpacked", choose
+`browser-extension` (of the repository, or of the packaged app's folder). After a change to it, press "Reload" there and reload the video's page.
+Then switch reading on with Lumina's button on the video. Its tests:
+`node --test "browser-extension/tests/*.test.js"`.
+
 ## Test
 
 | Command | Where | What |

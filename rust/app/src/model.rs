@@ -1,5 +1,6 @@
 //! What the interface is told.
 
+use crate::source::Source;
 use iced::widget::image::Handle;
 use lumina_core::language::Language;
 use lumina_core::names::Names;
@@ -26,11 +27,9 @@ impl std::fmt::Display for Listed {
 pub struct Snapshot {
     /// The models are loaded.
     pub ready: bool,
-    pub window: Option<Listed>,
+    pub source: Option<Source>,
     /// No bubble over such a game.
     pub full_screen: bool,
-    /// The game has rights we lack, so its keys are hidden from us.
-    pub out_of_reach: bool,
     pub paused: bool,
     /// The language of the subtitles to read.
     pub language: Language,
@@ -51,6 +50,15 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// The window read, if the source is on the screen.
+    pub fn window(&self) -> Option<&Listed> {
+        self.source.as_ref().and_then(Source::window)
+    }
+
+    pub fn out_of_reach(&self) -> bool {
+        self.source.as_ref().is_some_and(Source::out_of_reach)
+    }
+
     /// English subtitles are translated.
     pub fn translating(&self) -> bool {
         self.language == Language::English && self.overlay.translated

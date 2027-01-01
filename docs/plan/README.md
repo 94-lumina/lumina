@@ -31,6 +31,7 @@ Fixes, UI adjustments and follow-ups get no row; how they behave goes to the mod
 | Vietnamese subtitles read aloud | done 2027-01-01, see [speech](../architecture/speech.md) |
 | Settings screen, a speed for each voice, the areas screen | done 2027-01-01, see [ui](../architecture/ui.md) |
 | English subtitles translated into Vietnamese | done 2027-01-02, see [translation](../architecture/translation.md) |
+| Sources of subtitles, YouTube in the browser read aloud | done 2027-01-02, see [sources](../architecture/sources.md) |
 
 ## Open items
 

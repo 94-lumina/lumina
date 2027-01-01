@@ -5,18 +5,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
-mod display;
 mod entry;
 mod history;
 mod log;
 mod mode;
 mod model;
 mod paths;
-mod reading;
+mod pipeline;
 mod restart;
 mod result_file;
 mod screens;
 mod session;
+mod source;
 mod speech;
 mod stats;
 mod style;
@@ -26,14 +26,15 @@ mod ui;
 mod view;
 
 use lumina_duck::{Ducker, WindowsMixer};
+use std::net::{Ipv4Addr, TcpListener};
 use std::{cell::RefCell, panic, sync::Arc, thread, time::Duration};
 
 use backend::{App, Inner, Signal};
 use iced::{futures::channel::mpsc, Task};
 use mode::Input;
-use reading::News;
 use result_file::ResultFile;
 use session::Session;
+use source::screen::{self, News};
 use ui::{Message, Ui};
 use view::Backend;
 
@@ -53,8 +54,8 @@ fn open() -> session::Result<Inner> {
     };
     Ok(Inner {
         session,
-        window: None,
-        out_of_reach: false,
+        source: None,
+        feeds: Default::default(),
         ready: false,
         error,
         results,
@@ -138,20 +139,36 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     });
     let teller = app.clone();
     let noted = backend::Noted(app.clone());
+    let pages = app.clone();
     let voice_files = files.voice();
     // It does nothing until the first line is handed to it.
     let voice = thread::spawn(move || {
         let load =
             |chosen: &lumina_core::profiles::Speech| speech::Spoken::load(&voice_files, chosen);
         let game = Ducker::new(WindowsMixer, noted);
-        speech::speak(lines, load, game, |error| teller.heard(News::Error(error)));
+        speech::speak(
+            lines,
+            load,
+            game,
+            |error| teller.heard(News::Error(error)),
+            |report| pages.reading(report),
+        );
     });
     let teller = app.clone();
     let models = move |language| files.models(language);
+    let fed = app.clone();
+    match TcpListener::bind((Ipv4Addr::LOCALHOST, lumina_feed::PORT)) {
+        Ok(listener) => lumina_feed::serve(listener, move |event| fed.fed(event)),
+        Err(failed) => {
+            let failed = format!("Không mở được cổng cho tiện ích trình duyệt: {failed}");
+            log::write(&paths::log(), &failed);
+            app.heard(News::Error(failed));
+        }
+    }
     // The window is up before the models have loaded.
     let reader = thread::spawn(move || {
         let tell = |news| teller.heard(news);
-        reading::guarded(|| reading::read(teller.shared.clone(), models, tell), tell);
+        screen::guarded(|| screen::read(teller.shared.clone(), models, tell), tell);
     });
     if let Ok(mut slot) = app.reader.lock() {
         *slot = Some(reader);

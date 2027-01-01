@@ -116,6 +116,14 @@ impl Session {
     }
 
     /// Where the subtitle was dragged to over the watched program's window.
+    pub fn video_volume(&self) -> f32 {
+        self.store.video_volume()
+    }
+
+    pub fn set_video_volume(&mut self, volume: f32) -> Result<()> {
+        self.store.set_video_volume(volume).map_err(said)
+    }
+
     pub fn overlay_place(&self) -> Option<SubtitlePlace> {
         match &self.program {
             Some(program) => self.store.overlay_place(program),

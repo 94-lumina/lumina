@@ -515,7 +515,7 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::Listed;
+    use crate::{model::Listed, source::Source};
     use iced::futures::channel::mpsc::unbounded;
 
     use super::*;
@@ -526,8 +526,8 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let inner = Inner {
             session: Session::open(&folder.join("profiles.json")).unwrap(),
-            window: None,
-            out_of_reach: false,
+            source: None,
+            feeds: Default::default(),
             ready: false,
             error: None,
             results: ResultFile::create(&folder.join("result.txt")).ok(),
@@ -553,15 +553,15 @@ mod tests {
         let _ = ui.update(Message::Signal(Signal::Changed));
         assert!(ui.over.is_none());
         // Not a window, so that none is made: that it was tried for is what matters.
-        ui.app.lock().window = Some(Listed {
+        ui.app.lock().source = Some(Source::screen(Listed {
             id: 1,
             title: "Game".into(),
             program: String::new(),
-        });
+        }));
         let _ = ui.update(Message::Signal(Signal::Changed));
         assert!(matches!(ui.over, Some((1, None))));
         assert!(!ui.mode.in_game());
-        ui.app.lock().window = None;
+        ui.app.lock().source = None;
         let _ = ui.update(Message::Signal(Signal::Changed));
         assert!(ui.over.is_none());
     }
@@ -579,11 +579,11 @@ mod tests {
     #[test]
     fn a_drag_on_the_game_draws_the_area_chosen_in_the_popup() {
         let mut ui = ui();
-        ui.app.lock().window = Some(Listed {
+        ui.app.lock().source = Some(Source::screen(Listed {
             id: 1,
             title: "Game".into(),
             program: String::new(),
-        });
+        }));
         let _ = ui.open_popup();
         let id = ui.popup.as_ref().unwrap().0;
         assert_eq!(ui.drawing(), None);

@@ -21,10 +21,13 @@ pub fn summary(entry: &Entry) -> String {
 
 /// The parts of the summary that are asked for.
 fn measured(entry: &Entry, first_read: bool, settle: bool, matching: bool) -> String {
+    let Some(read) = &entry.measured else {
+        return String::new();
+    };
     let parts = [
-        first_read.then(|| format!("đọc đầu {}", millis(entry.first_read_seconds))),
-        settle.then(|| format!("chốt {}", seconds(entry.confirm_seconds))),
-        matching.then(|| format!("khớp {}/{}", entry.matching, entry.readings)),
+        first_read.then(|| format!("đọc đầu {}", millis(read.first_read_seconds))),
+        settle.then(|| format!("chốt {}", seconds(read.confirm_seconds))),
+        matching.then(|| format!("khớp {}/{}", read.matching, read.readings)),
     ];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
@@ -39,58 +42,58 @@ fn millis(value: f64) -> String {
 
 /// The measurements of one subtitle, as (name, value).
 pub fn measurements(entry: &Entry) -> Vec<(&'static str, String)> {
-    let share = (entry.matching as f64 * 100.0 / entry.readings.max(1) as f64).round();
-    let others: Vec<String> = entry
+    let appeared = ("Xuất hiện lúc", clock_time(entry.position));
+    // Of a line that was not read from the screen there is nothing more.
+    let Some(read) = &entry.measured else {
+        return vec![appeared];
+    };
+    let share = (read.matching as f64 * 100.0 / read.readings.max(1) as f64).round();
+    let others: Vec<String> = read
         .others
         .iter()
         .map(|other| format!("{}× {}", other.count, other.text))
         .collect();
-    let decided = match entry.decided {
+    let decided = match read.decided {
         "agreed" => "hai lần đọc giống nhau",
         "waited" => "hết thời gian chờ (các lần đọc khác nhau)",
         _ => "phụ đề biến mất trước khi kịp xác nhận",
     };
     let mut rows = vec![
         ("Vùng", (entry.area + 1).to_string()),
-        ("Xuất hiện lúc", clock_time(entry.position)),
+        appeared,
         (
             "Ở trên màn hình",
-            entry
-                .duration
+            read.duration
                 .map_or_else(|| "còn đang hiện".into(), seconds),
         ),
-        ("Thời gian chốt", seconds(entry.confirm_seconds)),
-        ("Lần đọc đầu mất", millis(entry.first_read_seconds)),
+        ("Thời gian chốt", seconds(read.confirm_seconds)),
+        ("Lần đọc đầu mất", millis(read.first_read_seconds)),
         (
             "Từ khung hình đầu đến lúc chốt",
-            seconds(entry.first_read_seconds + entry.confirm_seconds),
+            seconds(read.first_read_seconds + read.confirm_seconds),
         ),
         ("Chốt vì", decided.into()),
         (
             "Số lần đọc lúc chốt / tất cả",
-            format!("{} / {}", entry.at_show, entry.readings),
+            format!("{} / {}", read.at_show, read.readings),
         ),
         (
             "Số lần đọc khớp",
-            format!("{}/{} ({share}%)", entry.matching, entry.readings),
+            format!("{}/{} ({share}%)", read.matching, read.readings),
         ),
         (
             "Độ tin cậy (thấp nhất / trung bình)",
-            format!("{:.3} / {:.3}", entry.score_min, entry.score_mean),
+            format!("{:.3} / {:.3}", read.score_min, read.score_mean),
         ),
         (
             "Thời gian OCR mỗi lần / tổng",
-            format!(
-                "{} / {}",
-                millis(entry.cost_mean),
-                seconds(entry.cost_total)
-            ),
+            format!("{} / {}", millis(read.cost_mean), seconds(read.cost_total)),
         ),
         (
             "Số ký tự / số từ",
-            format!("{} / {}", entry.characters, entry.words),
+            format!("{} / {}", read.characters, read.words),
         ),
-        ("Bản đọc đầu tiên", entry.first_reading.clone()),
+        ("Bản đọc đầu tiên", read.first_reading.clone()),
         (
             "Các bản đọc khác",
             if others.is_empty() {
@@ -163,7 +166,7 @@ pub fn over_game(state: &Snapshot, entries: &[Entry]) -> Vec<(String, String)> {
 pub fn hint(state: &Snapshot) -> &'static str {
     if !state.ready {
         "Đang tải model…"
-    } else if state.window.is_none() {
+    } else if state.source.is_none() {
         "Chọn cửa sổ game để bắt đầu"
     } else if state.paused {
         "Đang tạm dừng"
@@ -202,6 +205,7 @@ pub(crate) mod tests {
     use lumina_core::{language::Language, profiles::Overlay};
 
     use super::*;
+    use crate::entry::Measured;
 
     fn texts(entries: &[Entry]) -> Vec<&str> {
         on_screen(entries)
@@ -252,24 +256,26 @@ pub(crate) mod tests {
             shown_text: "The old bridge will not hold us both.".into(),
             translation: None,
             done: false,
-            confirm_seconds: 0.31,
-            first_read_seconds: 0.12,
-            duration: None,
-            decided: "agreed",
-            at_show: 2,
-            readings: 3,
-            matching: 2,
-            score_min: 0.91,
-            score_mean: 0.95,
-            cost_mean: 0.11,
-            cost_total: 0.33,
-            characters: 37,
-            words: 8,
-            first_reading: "The old bridge will not hold us both.".into(),
-            others: vec![crate::entry::Variant {
-                text: "The old bridge will not hold us bolh.".into(),
-                count: 1,
-            }],
+            measured: Some(Measured {
+                confirm_seconds: 0.31,
+                first_read_seconds: 0.12,
+                duration: None,
+                decided: "agreed",
+                at_show: 2,
+                readings: 3,
+                matching: 2,
+                score_min: 0.91,
+                score_mean: 0.95,
+                cost_mean: 0.11,
+                cost_total: 0.33,
+                characters: 37,
+                words: 8,
+                first_reading: "The old bridge will not hold us both.".into(),
+                others: vec![crate::entry::Variant {
+                    text: "The old bridge will not hold us bolh.".into(),
+                    count: 1,
+                }],
+            }),
         };
         change(&mut entry);
         entry
@@ -286,11 +292,22 @@ pub(crate) mod tests {
     #[test]
     fn a_subtitle_is_summed_up_in_one_line() {
         let entry = sample(|e| {
-            e.first_read_seconds = 0.085;
-            e.confirm_seconds = 0.42;
-            (e.matching, e.readings) = (5, 6);
+            let read = e.measured.as_mut().unwrap();
+            read.first_read_seconds = 0.085;
+            read.confirm_seconds = 0.42;
+            (read.matching, read.readings) = (5, 6);
         });
         assert_eq!(summary(&entry), "đọc đầu 85 ms · chốt 0.42 s · khớp 5/6");
+    }
+
+    #[test]
+    fn a_line_not_read_from_the_screen_has_only_its_time() {
+        let entry = sample(|e| e.measured = None);
+        assert_eq!(summary(&entry), "");
+        assert_eq!(
+            measurements(&entry),
+            [("Xuất hiện lúc", "1:05.2".to_string())]
+        );
     }
 
     #[test]
@@ -340,11 +357,11 @@ pub(crate) mod tests {
         assert_eq!(hint(&state), "Đang tải model…");
         state.ready = true;
         assert_eq!(hint(&state), "Chọn cửa sổ game để bắt đầu");
-        state.window = Some(crate::model::Listed {
+        state.source = Some(crate::source::Source::screen(crate::model::Listed {
             id: 1,
             title: "Game".into(),
             program: "game.exe".into(),
-        });
+        }));
         assert_eq!(hint(&state), "Đang chờ phụ đề…");
         state.paused = true;
         assert_eq!(hint(&state), "Đang tạm dừng");

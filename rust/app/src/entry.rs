@@ -24,6 +24,14 @@ pub struct Entry {
     /// In Vietnamese, if it was translated; empty when it holds nothing said.
     pub translation: Option<String>,
     pub done: bool,
+    /// How it was read from the screen; None for a line that was not.
+    #[serde(flatten)]
+    pub measured: Option<Measured>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Measured {
     pub confirm_seconds: f64,
     pub first_read_seconds: f64,
     pub duration: Option<f64>,
@@ -63,34 +71,36 @@ pub fn entry(area: usize, base: f64, record: &Record) -> Entry {
         shown_text: record.shown_text.clone(),
         translation: None,
         done: record.final_text.is_some(),
-        confirm_seconds: record.confirm_seconds(),
-        first_read_seconds: record.first_read_seconds(),
-        duration: record.duration,
-        decided: match record.decided {
-            Decided::Agreed => "agreed",
-            Decided::Waited => "waited",
-            Decided::Left => "left",
-        },
-        at_show: record.at_show,
-        readings: record.readings.len(),
-        matching: same.len(),
-        score_min: scores.iter().copied().fold(f32::INFINITY, f32::min),
-        score_mean: scores.iter().sum::<f32>() / scores.len() as f32,
-        cost_mean: cost_total / record.timings.len().max(1) as f64,
-        cost_total,
-        characters: text.chars().count(),
-        words: text.split_whitespace().count(),
-        first_reading: record
-            .readings
-            .first()
-            .map(|(reading, _)| reading.clone())
-            .unwrap_or_default(),
-        others: record
-            .variants()
-            .into_iter()
-            .filter(|(reading, _)| reading != text)
-            .map(|(text, count)| Variant { text, count })
-            .collect(),
+        measured: Some(Measured {
+            confirm_seconds: record.confirm_seconds(),
+            first_read_seconds: record.first_read_seconds(),
+            duration: record.duration,
+            decided: match record.decided {
+                Decided::Agreed => "agreed",
+                Decided::Waited => "waited",
+                Decided::Left => "left",
+            },
+            at_show: record.at_show,
+            readings: record.readings.len(),
+            matching: same.len(),
+            score_min: scores.iter().copied().fold(f32::INFINITY, f32::min),
+            score_mean: scores.iter().sum::<f32>() / scores.len() as f32,
+            cost_mean: cost_total / record.timings.len().max(1) as f64,
+            cost_total,
+            characters: text.chars().count(),
+            words: text.split_whitespace().count(),
+            first_reading: record
+                .readings
+                .first()
+                .map(|(reading, _)| reading.clone())
+                .unwrap_or_default(),
+            others: record
+                .variants()
+                .into_iter()
+                .filter(|(reading, _)| reading != text)
+                .map(|(text, count)| Variant { text, count })
+                .collect(),
+        }),
     }
 }
 
@@ -129,16 +139,17 @@ mod tests {
     #[test]
     fn a_shown_subtitle_carries_its_measurements() {
         let out = entry(1, 10.0, &record());
+        let read = out.measured.clone().unwrap();
         assert_eq!((out.area, out.position, out.done), (1, 11.0, false));
         assert_eq!(out.text, "Go now.");
-        assert_eq!((out.readings, out.matching, out.at_show), (3, 2, 3));
-        assert!(out.score_min == 0.9 && (out.score_mean - 0.93).abs() < 1e-6);
-        assert!((out.confirm_seconds - 0.4).abs() < 1e-9);
-        assert!((out.cost_mean - 0.4 / 3.0).abs() < 1e-9 && (out.cost_total - 0.4).abs() < 1e-9);
-        assert_eq!((out.characters, out.words), (7, 2));
-        assert_eq!(out.decided, "agreed");
+        assert_eq!((read.readings, read.matching, read.at_show), (3, 2, 3));
+        assert!(read.score_min == 0.9 && (read.score_mean - 0.93).abs() < 1e-6);
+        assert!((read.confirm_seconds - 0.4).abs() < 1e-9);
+        assert!((read.cost_mean - 0.4 / 3.0).abs() < 1e-9 && (read.cost_total - 0.4).abs() < 1e-9);
+        assert_eq!((read.characters, read.words), (7, 2));
+        assert_eq!(read.decided, "agreed");
         assert_eq!(
-            out.others,
+            read.others,
             [Variant {
                 text: "Go naw.".into(),
                 count: 1
@@ -154,7 +165,11 @@ mod tests {
         let (shown, done) = (entry(0, 10.0, &record()), entry(0, 10.0, &after));
         assert_eq!(shown.key, done.key);
         assert_eq!(
-            (done.text.as_str(), done.done, done.duration),
+            (
+                done.text.as_str(),
+                done.done,
+                done.measured.unwrap().duration
+            ),
             ("Go naw.", true, Some(2.5))
         );
         assert_eq!(done.shown_text, "Go now.");

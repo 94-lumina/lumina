@@ -12,24 +12,28 @@ use lumina_core::language::Language;
 use lumina_core::names::Names;
 use lumina_core::profiles::{Align, Areas, Overlay, Speech, SubtitlePlace};
 use lumina_duck::{Game, Notes, Value};
+use lumina_feed::Event as Fed;
 use lumina_overlay::{
     geometry::Place,
     subtitle::{self, Anchor, Block, Subtitle},
     Event,
 };
-use lumina_translate::{names_in, without_sounds};
 
 use crate::{
-    display::Display,
     entry::Entry,
-    history::{Arrived, History},
+    history::History,
     log,
     mode::Input,
     model::{Listed, Picture, Snapshot},
-    reading::{News, Shared, DIED},
     result_file::ResultFile,
     session::{Result, Session},
-    speech::Order,
+    source::{
+        display::Display,
+        feed::Feeds,
+        screen::{News, Shared, DIED},
+        Source,
+    },
+    speech::{Order, Reading},
     translator::Request,
     view::{format, Backend},
 };
@@ -77,9 +81,9 @@ pub enum Signal {
 
 pub struct Inner {
     pub session: Session,
-    pub window: Option<Listed>,
-    /// The watched window's keys are hidden from us.
-    pub out_of_reach: bool,
+    pub source: Option<Source>,
+    /// The videos read beside the window.
+    pub feeds: Feeds,
     pub ready: bool,
     pub error: Option<String>,
     pub results: Option<ResultFile>,
@@ -95,8 +99,8 @@ pub struct App {
     /// Orders to the voice's thread.
     voice: Sender<Order>,
     /// Lines for the translation's thread.
-    translator: Sender<Request>,
-    log: PathBuf,
+    pub(crate) translator: Sender<Request>,
+    pub(crate) log: PathBuf,
 }
 
 fn listed(window: WindowInfo) -> Listed {
@@ -145,14 +149,14 @@ impl App {
     /// A window is watched that the bubble can lie over.
     pub fn can_enter(&self) -> bool {
         let inner = self.lock();
-        let window = inner.window.as_ref();
+        let window = inner.source.as_ref().and_then(Source::window);
         window.is_some_and(|window| !inner.display.full_screen(window.id))
     }
 
     /// The watched window, and where the bubble was left over its program.
     pub fn watched(&self) -> Option<(isize, Option<[f64; 2]>)> {
         let inner = self.lock();
-        let window = inner.window.as_ref()?;
+        let window = inner.source.as_ref().and_then(Source::window)?;
         Some((window.id, inner.session.bubble_place()))
     }
 
@@ -242,40 +246,51 @@ impl App {
         self.tell(Signal::FullScreen(full_screen));
     }
 
+    /// What a feed tells. A video is read beside the window, and changes nothing of it.
+    pub fn fed(&self, event: Fed) {
+        let orders = {
+            let mut inner = self.lock();
+            if let Fed::Joined { reply, .. } = &event {
+                let volume = inner.session.video_volume();
+                reply.volume(volume);
+                self.order(Order::VideoVolume(volume));
+            }
+            if let Fed::Volume { value, .. } = &event {
+                if let Err(error) = inner.session.set_video_volume(value.clamp(0.0, 1.0)) {
+                    log::write(&self.log, &error);
+                }
+            }
+            let orders = inner.feeds.heard(event);
+            for request in inner.feeds.wanted() {
+                // The translation's thread ends only with the program.
+                let _ = self.translator.send(request);
+            }
+            orders
+        };
+        for order in orders {
+            self.order(order);
+        }
+    }
+
+    /// What the voice's thread has to say to the videos' pages.
+    pub fn reading(&self, report: Reading) {
+        self.lock().feeds.reading(report);
+    }
+
     /// The reader's news: kept, written down and told on to the interface.
     pub fn heard(&self, news: News) {
         let gone = matches!(news, News::Lost);
         match news {
             News::Ready => self.lock().ready = true,
-            News::Lost => self.lock().window = None,
+            News::Lost => self.lock().source = None,
             News::Error(error) => {
                 log::write(&self.log, &error);
                 self.lock().error = Some(error);
             }
             News::Subtitle { entry, done } => {
-                if self.lock().history.report(&entry) {
-                    self.tell(Signal::Subtitle);
-                }
-                // Once when shown, and again only if the text was put right.
-                if self.translating() && (!done || entry.text != entry.shown_text) {
-                    let style = self.lock().session.style();
-                    self.ask(&entry, style);
-                }
-                if done && self.translating() {
-                    self.learn_names(&entry.text);
-                }
-                // After asking, so that the file knows a translation is on its way.
-                if done {
-                    self.record(|results| {
-                        results.line(&entry.key, entry.position, entry.area, &entry.text)
-                    });
-                }
+                self.line(&entry, done);
+                // Only a line that has left changes what is shown besides the history.
                 if !done {
-                    if self.shared.language() == Language::Vietnamese
-                        && self.lock().session.speech().on
-                    {
-                        self.order(Order::Say(entry.text));
-                    }
                     return;
                 }
             }
@@ -291,82 +306,8 @@ impl App {
         }
     }
 
-    /// Writes to result.txt; a file that cannot be written is told once and left.
-    fn record(&self, write: impl FnOnce(&mut ResultFile) -> std::io::Result<()>) {
-        let mut inner = self.lock();
-        if let Some(Err(error)) = inner.results.as_mut().map(write) {
-            let failed = format!("Không ghi được result.txt: {error}");
-            log::write(&self.log, &failed);
-            inner.error = Some(failed);
-            inner.results = None;
-        }
-    }
-
-    /// English subtitles are being translated.
-    fn translating(&self) -> bool {
-        self.shared.language() == Language::English && self.lock().session.overlay().translated
-    }
-
-    /// Hands a subtitle to the translation's thread.
-    fn ask(&self, entry: &Entry, style: String) {
-        if let Some(results) = self.lock().results.as_mut() {
-            results.asked(&entry.key, &entry.text);
-        }
-        let seen = names_in(&without_sounds(&entry.text));
-        let names = self.lock().session.names_kept().to_keep(&seen);
-        // It ends only with the program.
-        let _ = self.translator.send(Request::Line {
-            key: entry.key.clone(),
-            area: entry.area,
-            position: entry.position,
-            text: entry.text.clone(),
-            style,
-            names,
-        });
-    }
-
-    /// Only what was recorded is learned from: a misreading on screen is soon put right.
-    fn learn_names(&self, text: &str) {
-        let mut inner = self.lock();
-        let mut names = inner.session.names_kept();
-        if !names.keep || !names.learn(&names_in(&without_sounds(text))) {
-            return;
-        }
-        if let Err(error) = inner.session.set_names_kept(&names) {
-            log::write(&self.log, &error);
-            inner.error = Some(error);
-        }
-    }
-
-    fn forget_scene(&self) {
-        let _ = self.translator.send(Request::Forget);
-    }
-
-    /// A translation has arrived; None if the line could not be translated, which then stands
-    /// as it was read.
-    pub fn translated(&self, key: &str, source: &str, translation: Option<String>) {
-        self.record(|results| results.translated(key, source, translation.as_deref()));
-        let translating = self.translating();
-        let speak = {
-            let mut inner = self.lock();
-            let shown = translation.as_deref().unwrap_or(source);
-            let arrived = inner.history.translated(key, source, shown);
-            if arrived == Arrived::Stale {
-                return;
-            }
-            arrived == Arrived::First
-                && translating
-                && inner.session.speech().on
-                && !self.shared.paused()
-        };
-        if let Some(line) = translation.filter(|line| speak && !line.is_empty()) {
-            self.order(Order::Say(line));
-        }
-        self.tell(Signal::Subtitle);
-    }
-
     /// Tells the voice's thread.
-    fn order(&self, order: Order) {
+    pub(crate) fn order(&self, order: Order) {
         // It ends only with the program.
         let _ = self.voice.send(order);
     }
@@ -405,12 +346,12 @@ impl Backend for Arc<App> {
         let inner = self.lock();
         Snapshot {
             ready: inner.ready,
-            window: inner.window.clone(),
+            source: inner.source.clone(),
             full_screen: inner
-                .window
+                .source
                 .as_ref()
+                .and_then(Source::window)
                 .is_some_and(|window| inner.display.full_screen(window.id)),
-            out_of_reach: inner.window.is_some() && inner.out_of_reach,
             paused: self.shared.paused(),
             overlay: inner.session.overlay(),
             speech: inner.session.speech(),
@@ -461,8 +402,10 @@ impl Backend for Arc<App> {
         })));
         {
             let mut inner = self.lock();
-            inner.window = Some(window);
-            inner.out_of_reach = lumina_overlay::out_of_reach(id);
+            inner.source = Some(Source::Screen {
+                window,
+                out_of_reach: lumina_overlay::out_of_reach(id),
+            });
             inner.error = None;
         }
         self.shared.watch(id);
@@ -564,7 +507,7 @@ impl Backend for Arc<App> {
     }
 
     fn picture(&self) -> Result<Picture> {
-        if self.lock().window.is_none() {
+        if self.lock().source.is_none() {
             return Err("Hãy chọn cửa sổ game trước.".into());
         }
         // Taken on the interface's thread: the last frame is at hand.
@@ -620,8 +563,8 @@ mod tests {
         let (translator, requests) = channel();
         let inner = Inner {
             session: Session::open(&folder.join("profiles.json")).unwrap(),
-            window: None,
-            out_of_reach: false,
+            source: None,
+            feeds: Default::default(),
             ready: false,
             error: None,
             results: Some(ResultFile::create(&folder.join("result.txt")).unwrap()),
@@ -707,7 +650,7 @@ mod tests {
                 .try_iter()
                 .filter_map(|request| match request {
                     Request::Line { text, style, .. } => Some(format!("{style}:{text}")),
-                    Request::Forget => None,
+                    Request::Forget | Request::Retry => None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -822,7 +765,7 @@ mod tests {
                 .try_iter()
                 .filter_map(|request| match request {
                     Request::Line { names, .. } => Some(names),
-                    Request::Forget => None,
+                    Request::Forget | Request::Retry => None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -856,6 +799,96 @@ mod tests {
         assert!(file.contains("as it was"), "{file}");
         noted.write(None).unwrap();
         assert_eq!(noted.read(), None);
+    }
+
+    #[test]
+    fn a_video_is_read_beside_the_window_and_its_volume_is_kept() {
+        use lumina_feed::{Line, Reply, Track};
+
+        let folder = folder("fed");
+        let (app, _told, orders) = app_with_voice(&folder);
+        orders.try_iter().count();
+        let (reply, said) = Reply::new();
+        app.fed(Fed::Joined {
+            name: "YouTube".into(),
+            connection: 0,
+            reply,
+        });
+        assert!(said.try_recv().unwrap().contains("volume"));
+        app.fed(Fed::Volume {
+            name: "YouTube".into(),
+            value: 0.5,
+        });
+        assert_eq!(app.lock().session.video_volume(), 0.5);
+        app.fed(Fed::Track {
+            name: "YouTube".into(),
+            track: Track {
+                video: "v".into(),
+                title: "A video".into(),
+                language: "vi".into(),
+                lines: vec![Line {
+                    start: 2.0,
+                    length: 2.0,
+                    text: "Xin chào.".into(),
+                }],
+            },
+        });
+        app.fed(Fed::Clock {
+            name: "YouTube".into(),
+            position: 2.5,
+            playing: true,
+            rate: 1.0,
+            read: true,
+            show: false,
+        });
+        let told: Vec<Order> = orders.try_iter().collect();
+        assert!(told.contains(&Order::SayVideo("Xin chào.".into(), 4.0)));
+        assert!(told.contains(&Order::VideoVolume(0.5)));
+        assert!(app.history().is_empty() && app.state().source.is_none());
+    }
+
+    #[test]
+    fn a_videos_english_is_translated_and_read_and_not_kept() {
+        use lumina_feed::{Line, Reply, Track};
+
+        let folder = folder("fed-english");
+        let (app, _told, orders, requests) = app_with_threads(&folder);
+        app.fed(Fed::Joined {
+            name: "YouTube".into(),
+            connection: 0,
+            reply: Reply::new().0,
+        });
+        app.fed(Fed::Track {
+            name: "YouTube".into(),
+            track: Track {
+                video: "v".into(),
+                title: "A video".into(),
+                language: "en".into(),
+                lines: vec![Line {
+                    start: 2.0,
+                    length: 2.0,
+                    text: "Hello.".into(),
+                }],
+            },
+        });
+        app.fed(Fed::Clock {
+            name: "YouTube".into(),
+            position: 2.5,
+            playing: true,
+            rate: 1.0,
+            read: true,
+            show: false,
+        });
+        // A new try of the model goes before the video's first line.
+        assert_eq!(requests.try_recv(), Ok(Request::Retry));
+        let Ok(Request::Line { key, text, .. }) = requests.try_recv() else {
+            panic!("nothing to translate");
+        };
+        orders.try_iter().count();
+        app.translated(&key, &text, Some("Xin chào.".into()));
+        let told: Vec<Order> = orders.try_iter().collect();
+        assert_eq!(told, [Order::SayVideo("Xin chào.".into(), 4.0)]);
+        assert!(app.history().is_empty());
     }
 
     #[test]

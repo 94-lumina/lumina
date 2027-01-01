@@ -1,3 +1,4 @@
+use crate::source::Source;
 use std::path::PathBuf;
 
 use iced::{mouse, Event, Point, Size};
@@ -26,7 +27,7 @@ fn reader() -> View {
     View {
         state: Snapshot {
             ready: true,
-            window: Some(game()),
+            source: Some(Source::screen(game())),
             profile: "Mặc định".into(),
             profiles: vec!["Mặc định".into()],
             areas: vec![Some([0.10, 0.855, 0.80, 0.075]), None],
@@ -95,7 +96,7 @@ fn the_reader_offers_the_areas_pausing_and_going_into_the_game() {
 #[test]
 fn nothing_can_be_entered_or_paused_without_a_window() {
     let mut view = reader();
-    view.state.window = None;
+    view.state.source = None;
     assert!(clicked(&view, "Hiện popup trong game").is_empty());
     assert!(clicked(&view, PAUSE).is_empty());
     assert!(has(&view, "Chọn cửa sổ game để bắt đầu"));
@@ -114,7 +115,10 @@ fn a_full_screen_game_locks_the_bubble_and_says_why() {
 #[test]
 fn a_game_run_as_administrator_offers_to_reopen_instead_of_naming_the_key() {
     let mut view = reader();
-    view.state.out_of_reach = true;
+    view.state.source = Some(Source::Screen {
+        window: game(),
+        out_of_reach: true,
+    });
     assert!(has(&view, super::OUT_OF_REACH));
     assert!(!has(&view, super::HOTKEY));
     assert!(says(&clicked(&view, super::REOPEN), &Message::Reopen));
@@ -245,13 +249,13 @@ fn reading_is_offered_while_translating_and_with_it_the_fillers() {
         &clicked(&view, "Sửa danh sách"),
         &Message::ShowFillers
     ));
-    assert!(!has(&view, "Âm game còn"), "not asked for");
+    assert!(!has(&view, "Âm nền còn"), "not asked for");
     let mut lowered = view.state.speech.clone();
     lowered.duck = true;
-    let said = clicked(&view, "Giảm âm game khi đọc");
+    let said = clicked(&view, "Giảm âm game, video khi đọc");
     assert!(says(&said, &Message::Speech(lowered.clone())));
     view.state.speech = lowered;
-    assert!(has(&view, "Âm game còn") && has(&view, "30%"));
+    assert!(has(&view, "Âm nền còn") && has(&view, "30%"));
 }
 
 fn listed(screen: Screen) -> View {
@@ -419,7 +423,7 @@ fn a_long_title_of_the_watched_window_is_cut_in_the_field() {
         ..game()
     };
     view.windows = vec![watched.clone()];
-    view.state.window = Some(watched);
+    view.state.source = Some(Source::screen(watched));
     assert!(!has(&view, long));
 }
 
@@ -611,12 +615,12 @@ fn pictures_of_the_screens() {
     translate(&mut styled);
     let mut long = line(|_| {});
     let title = "IRON CROWN — Chapter Three: The Old Bridge at Night (Direct3D 12, 64-bit)";
-    long.state.window = Some(Listed {
+    long.state.source = Some(Source::screen(Listed {
         title: title.into(),
         ..game()
-    });
+    }));
     let other = Listed { id: 2, ..game() };
-    long.windows = vec![long.state.window.clone().unwrap(), other];
+    long.windows = vec![long.state.window().unwrap().clone(), other];
     // The list opened over the screen.
     let opened = View {
         picking: true,

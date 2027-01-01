@@ -1,4 +1,5 @@
-//! The voice's thread: reads the lines it is handed, as the choices say.
+//! The voice's thread: reads the lines it is handed, as the choices say. The game's lines and a
+//! video's share the one voice, the game's first.
 
 use std::{
     num::NonZero,
@@ -11,10 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lumina_core::profiles::Speech;
+use lumina_core::{profiles::Speech, sentences::fit};
 use lumina_duck::{Ducker, Game, Notes, WindowsMixer};
 use lumina_speech::{
-    queue::{Output, Queue},
+    queue::{Lane, Output, Queue},
     stretch::Stretcher,
     usual_speed, without_fillers, Tts, SAMPLE_RATE, VOICES,
 };
@@ -26,6 +27,9 @@ const WATCH: Duration = Duration::from_millis(20);
 /// How much faster a line is heard while another waits.
 const HURRY: f64 = 1.4;
 
+/// The fastest a video's sentence is made to fit its time, as a speed of the voice.
+const TOP_SPEED: f64 = 1.8;
+
 const RATE: SampleRate = match NonZero::new(SAMPLE_RATE) {
     Some(rate) => rate,
     None => panic!("a sample rate of zero"),
@@ -34,10 +38,23 @@ const RATE: SampleRate = match NonZero::new(SAMPLE_RATE) {
 /// What the voice's thread is told.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
-    /// A newly shown subtitle.
+    /// A newly shown subtitle of the game.
     Say(String),
+    /// A sentence a video has come to, and the second of the video it is to end by. Read whatever
+    /// the game's switch says: the video has its own.
+    SayVideo(String, f64),
+    /// Where the video is, and how fast it plays.
+    VideoClock {
+        position: f64,
+        rate: f64,
+    },
+    /// The video is paused, or goes on.
+    HoldVideo(bool),
+    /// Stop the video's sentence, and forget those that wait.
+    SilenceVideo,
+    VideoVolume(f32),
     Choose(Speech),
-    /// Stop, and forget what waits.
+    /// Stop the game's line, and forget those that wait.
     Silence,
     /// The window now read, whose sound may be lowered.
     Game(Option<Game>),
@@ -45,9 +62,19 @@ pub enum Order {
     Quit,
 }
 
+/// What the voice's thread has to say to the videos' pages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reading {
+    /// False when the voice does not load; true again once it is to be tried anew.
+    Ready(bool),
+    /// The share of its sound a video is to keep while its line is read; None for all of it.
+    Lower(Option<f32>),
+}
+
 /// A voice and where it is heard.
 pub trait Voice: Output {
     fn choose(&mut self, speech: &Speech) -> Result<(), String>;
+    fn video_volume(&mut self, volume: f32);
 }
 
 /// The game's sound, lowered while a line is read.
@@ -91,15 +118,23 @@ pub fn speak<V: Voice>(
     mut load: impl FnMut(&Speech) -> Result<V, String>,
     mut game: impl Lower,
     tell: impl Fn(String),
+    report: impl Fn(Reading),
 ) {
     let mut queue = Queue::default();
     let mut speech = Speech::default();
     let mut voice: Option<V> = None;
     // Not tried again, and not told again, until switched off and on.
     let mut failed = false;
+    let mut video_volume = None;
+    let mut held = false;
+    // The last told to the pages.
+    let mut lowered = None;
     loop {
-        let speaking = queue.busy() || voice.as_ref().is_some_and(Output::playing);
-        let order = if speaking || game.busy() {
+        let heard = voice
+            .as_ref()
+            .is_some_and(|voice| voice.on(Lane::Game) || (!held && voice.on(Lane::Video)));
+        // Lowered, the pages are still to be told when to raise it again.
+        let order = if queue.busy() || heard || lowered.is_some() || game.busy() {
             match orders.recv_timeout(WATCH) {
                 Ok(order) => Some(order),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -112,33 +147,64 @@ pub fn speak<V: Voice>(
             }
         };
         match order {
-            Some(Order::Say(line)) => {
+            Some(order @ (Order::Say(_) | Order::SayVideo(..))) => {
                 if voice.is_none() && !failed {
                     match load(&speech) {
-                        Ok(loaded) => voice = Some(loaded),
+                        Ok(mut loaded) => {
+                            if let Some(volume) = video_volume {
+                                loaded.video_volume(volume);
+                            }
+                            voice = Some(loaded);
+                        }
                         Err(error) => {
                             failed = true;
                             tell(error);
+                            report(Reading::Ready(false));
                         }
                     }
                 }
+                let (line, until) = match order {
+                    Order::Say(line) => (line, None),
+                    Order::SayVideo(line, until) => (line, Some(until)),
+                    _ => unreachable!("matched above"),
+                };
                 if voice.is_some() {
-                    if speech.skip_fillers {
-                        queue.say(&without_fillers(&line, &speech.fillers));
+                    let line = if speech.skip_fillers {
+                        without_fillers(&line, &speech.fillers)
                     } else {
-                        queue.say(&line);
+                        line
+                    };
+                    match until {
+                        Some(until) => queue.say_by(&line, until),
+                        None => queue.say(&line, Lane::Game),
                     }
+                }
+            }
+            Some(Order::VideoClock { position, rate }) => queue.clock(position, rate),
+            Some(Order::HoldVideo(on)) => {
+                held = on;
+                queue.hold(on);
+            }
+            Some(Order::SilenceVideo) => {
+                if let Some(voice) = &mut voice {
+                    queue.clear(Lane::Video, voice);
+                }
+            }
+            Some(Order::VideoVolume(volume)) => {
+                video_volume = Some(volume);
+                if let Some(voice) = &mut voice {
+                    voice.video_volume(volume);
                 }
             }
             Some(Order::Choose(chosen)) => {
                 speech = chosen;
                 game.choose((speech.on && speech.duck).then_some(speech.duck_level));
-                if !speech.on {
-                    failed = false;
+                if !speech.on && std::mem::take(&mut failed) {
+                    report(Reading::Ready(true));
                 }
                 if let Some(voice) = &mut voice {
                     if !speech.on {
-                        queue.clear(voice);
+                        queue.clear(Lane::Game, voice);
                     }
                     if let Err(error) = voice.choose(&speech) {
                         tell(error);
@@ -147,7 +213,7 @@ pub fn speak<V: Voice>(
             }
             Some(Order::Silence) => {
                 if let Some(voice) = &mut voice {
-                    queue.clear(voice);
+                    queue.clear(Lane::Game, voice);
                 }
                 game.release();
             }
@@ -160,9 +226,18 @@ pub fn speak<V: Voice>(
                 tell(error);
             }
         }
-        let speaking = queue.busy() || voice.as_ref().is_some_and(Output::playing);
+        // The game's sound is lowered for its own lines only.
+        let speaking = voice.as_ref().is_some_and(|voice| voice.on(Lane::Game));
         if let Err(error) = game.tick(speaking) {
             tell(error);
+        }
+        let heard_of_video = voice
+            .as_ref()
+            .is_some_and(|voice| !held && !speaking && voice.on(Lane::Video));
+        let lower = (speech.duck && heard_of_video).then_some(speech.duck_level);
+        if lower != lowered {
+            lowered = lower;
+            report(Reading::Lower(lower));
         }
     }
     game.release();
@@ -175,7 +250,9 @@ pub struct Spoken {
     speed: f32,
     /// Read by the sound while it plays.
     hurry: Arc<AtomicBool>,
+    /// One for each lane.
     player: Player,
+    video: Player,
     /// Kept open for as long as there is a player.
     _output: MixerDeviceSink,
 }
@@ -189,12 +266,14 @@ impl Spoken {
         output.log_on_drop(false);
         let player = Player::connect_new(output.mixer());
         player.set_volume(speech.volume);
+        let video = Player::connect_new(output.mixer());
         Ok(Self {
             tts,
             voice: voice.into(),
             speed: speed_of(speech),
             hurry: Arc::default(),
             player,
+            video,
             _output: output,
         })
     }
@@ -229,16 +308,34 @@ impl Voice for Spoken {
         }
         Ok(())
     }
+
+    fn video_volume(&mut self, volume: f32) {
+        self.video.set_volume(volume);
+    }
+}
+
+impl Spoken {
+    fn of(&self, lane: Lane) -> &Player {
+        match lane {
+            Lane::Game => &self.player,
+            Lane::Video => &self.video,
+        }
+    }
 }
 
 impl Output for Spoken {
-    fn start(&mut self, line: &str) -> Result<(), String> {
+    fn start(&mut self, line: &str, lane: Lane, time: Option<f64>) -> Result<(), String> {
         let samples = self
             .tts
             .synthesize(line, self.speed)
             .map_err(|error| format!("Không đọc được một câu: {error}"))?;
         if !samples.is_empty() {
-            self.player.append(Hurried {
+            let least = time.map_or(1.0, |time| {
+                let length = samples.len() as f64 / f64::from(SAMPLE_RATE);
+                fit(length, time, TOP_SPEED / f64::from(self.speed))
+            });
+            self.of(lane).append(Hurried {
+                least,
                 stretcher: Stretcher::new(samples),
                 hurry: self.hurry.clone(),
                 block: Vec::new().into_iter(),
@@ -247,21 +344,31 @@ impl Output for Spoken {
         Ok(())
     }
 
-    fn playing(&self) -> bool {
-        !self.player.empty()
+    fn on(&self, lane: Lane) -> bool {
+        !self.of(lane).empty()
+    }
+
+    fn hold(&mut self, on: bool) {
+        if on {
+            self.video.pause();
+        } else {
+            self.video.play();
+        }
     }
 
     fn hurry(&mut self, on: bool) {
         self.hurry.store(on, Ordering::Relaxed);
     }
 
-    fn stop(&mut self) {
-        self.player.stop();
+    fn stop(&mut self, lane: Lane) {
+        self.of(lane).stop();
     }
 }
 
 /// A line's sound, made faster block by block while that is asked for.
 struct Hurried {
+    /// What the line's time asks, whether or not another waits.
+    least: f64,
     stretcher: Stretcher,
     hurry: Arc<AtomicBool>,
     block: std::vec::IntoIter<f32>,
@@ -276,9 +383,9 @@ impl Iterator for Hurried {
                 return Some(sample);
             }
             let factor = if self.hurry.load(Ordering::Relaxed) {
-                HURRY
+                self.least.max(HURRY)
             } else {
-                1.0
+                self.least
             };
             self.block = self.stretcher.next_block(factor)?.into_iter();
         }
@@ -315,19 +422,25 @@ mod tests {
     struct Fake(Did);
 
     impl Output for Fake {
-        fn start(&mut self, line: &str) -> Result<(), String> {
+        fn start(&mut self, line: &str, lane: Lane, _time: Option<f64>) -> Result<(), String> {
             if line == "bad" {
                 return Err("cannot say it".into());
             }
-            self.0.borrow_mut().push(line.to_string());
+            let mark = if lane == Lane::Video { "video: " } else { "" };
+            self.0.borrow_mut().push(format!("{mark}{line}"));
             Ok(())
         }
-        fn playing(&self) -> bool {
+        fn on(&self, _lane: Lane) -> bool {
             false
         }
+        fn hold(&mut self, _on: bool) {}
         fn hurry(&mut self, _on: bool) {}
-        fn stop(&mut self) {
-            self.0.borrow_mut().push("<stop>".into());
+        fn stop(&mut self, lane: Lane) {
+            let stop = match lane {
+                Lane::Game => "<stop>",
+                Lane::Video => "<stop video>",
+            };
+            self.0.borrow_mut().push(stop.into());
         }
     }
 
@@ -335,6 +448,10 @@ mod tests {
         fn choose(&mut self, speech: &Speech) -> Result<(), String> {
             self.0.borrow_mut().push(format!("<{}>", speech.voice));
             Ok(())
+        }
+
+        fn video_volume(&mut self, volume: f32) {
+            self.0.borrow_mut().push(format!("video volume {volume}"));
         }
     }
 
@@ -372,6 +489,7 @@ mod tests {
             },
             Sound(Did::default()),
             |error| told.borrow_mut().push(error),
+            |_| {},
         );
         let did = did.borrow().clone();
         (did, told.into_inner(), loaded)
@@ -426,6 +544,20 @@ mod tests {
     }
 
     #[test]
+    fn a_video_is_read_whatever_the_games_switch_says_and_has_its_own_volume() {
+        let orders = [
+            Order::VideoVolume(0.5),
+            chosen(false, "vm_adam"),
+            Order::SayVideo("phim".into(), 5.0),
+            Order::Silence,
+        ];
+        let (did, _, _) = run(&orders, true);
+        assert_eq!(did, ["video volume 0.5", "video: phim", "<stop>"]);
+        let orders = [Order::SayVideo("phim".into(), 5.0), Order::SilenceVideo];
+        assert_eq!(run(&orders, true).0, ["video: phim", "<stop video>"]);
+    }
+
+    #[test]
     fn switching_off_stops() {
         let orders = [say("một"), chosen(false, "vm_adam")];
         assert!(run(&orders, true).0.contains(&"<stop>".to_string()));
@@ -443,6 +575,171 @@ mod tests {
             say("hai"),
         ];
         assert_eq!(run(&orders, false).2.len(), 2);
+    }
+
+    /// What was reported for the videos' pages.
+    fn reported(orders: &[Order], loads: bool) -> Vec<Reading> {
+        let (send, receive) = channel();
+        for order in orders {
+            send.send(order.clone()).unwrap();
+        }
+        drop(send);
+        let reports = RefCell::new(Vec::new());
+        speak(
+            receive,
+            |_| {
+                if loads {
+                    Ok(Fake(Did::default()))
+                } else {
+                    Err("no voice".into())
+                }
+            },
+            Sound(Did::default()),
+            |_| {},
+            |report| reports.borrow_mut().push(report),
+        );
+        reports.into_inner()
+    }
+
+    #[test]
+    fn the_pages_are_told_that_the_voice_does_not_load_and_that_it_is_tried_anew() {
+        let line = Order::SayVideo("phim".into(), 5.0);
+        assert_eq!(
+            reported(&[line.clone(), line.clone()], false),
+            [Reading::Ready(false)]
+        );
+        let orders = [line, chosen(false, "vm_adam")];
+        assert_eq!(
+            reported(&orders, false),
+            [Reading::Ready(false), Reading::Ready(true)]
+        );
+        assert!(reported(&[chosen(false, "vm_adam")], true).is_empty());
+    }
+
+    /// A voice whose lines last until stopped.
+    #[derive(Default)]
+    struct Lasting {
+        game: bool,
+        video: bool,
+    }
+
+    impl Output for Lasting {
+        fn start(&mut self, _line: &str, lane: Lane, _time: Option<f64>) -> Result<(), String> {
+            match lane {
+                Lane::Game => self.game = true,
+                Lane::Video => self.video = true,
+            }
+            Ok(())
+        }
+        fn on(&self, lane: Lane) -> bool {
+            match lane {
+                Lane::Game => self.game,
+                Lane::Video => self.video,
+            }
+        }
+        fn hold(&mut self, _on: bool) {}
+        fn hurry(&mut self, _on: bool) {}
+        fn stop(&mut self, lane: Lane) {
+            match lane {
+                Lane::Game => self.game = false,
+                Lane::Video => self.video = false,
+            }
+        }
+    }
+
+    impl Voice for Lasting {
+        fn choose(&mut self, _speech: &Speech) -> Result<(), String> {
+            Ok(())
+        }
+        fn video_volume(&mut self, _volume: f32) {}
+    }
+
+    #[test]
+    fn the_videos_sound_is_lowered_only_while_its_line_is_heard_and_if_chosen() {
+        let reports = |duck: bool| {
+            let (send, receive) = channel();
+            let chosen = Speech {
+                duck,
+                duck_level: 0.4,
+                ..Speech::default()
+            };
+            for order in [
+                Order::Choose(chosen),
+                Order::SayVideo("phim".into(), 5.0),
+                Order::HoldVideo(true),
+                Order::HoldVideo(false),
+                Order::SilenceVideo,
+            ] {
+                send.send(order).unwrap();
+            }
+            drop(send);
+            let reports = RefCell::new(Vec::new());
+            speak(
+                receive,
+                |_| Ok(Lasting::default()),
+                Sound(Did::default()),
+                |_| {},
+                |report| reports.borrow_mut().push(report),
+            );
+            reports.into_inner()
+        };
+        let (low, as_was) = (Reading::Lower(Some(0.4)), Reading::Lower(None));
+        assert_eq!(reports(true), [low, as_was, low, as_was]);
+        assert!(reports(false).is_empty());
+    }
+
+    /// A video line that ends the moment its lowering has been told, with no order after it.
+    struct Ending(Arc<AtomicBool>, bool);
+
+    impl Output for Ending {
+        fn start(&mut self, _line: &str, _lane: Lane, _time: Option<f64>) -> Result<(), String> {
+            self.1 = true;
+            Ok(())
+        }
+        fn on(&self, lane: Lane) -> bool {
+            lane == Lane::Video && self.1 && !self.0.load(Ordering::Relaxed)
+        }
+        fn hold(&mut self, _on: bool) {}
+        fn hurry(&mut self, _on: bool) {}
+        fn stop(&mut self, _lane: Lane) {}
+    }
+
+    impl Voice for Ending {
+        fn choose(&mut self, _speech: &Speech) -> Result<(), String> {
+            Ok(())
+        }
+        fn video_volume(&mut self, _volume: f32) {}
+    }
+
+    #[test]
+    fn the_videos_sound_is_raised_again_without_waiting_for_an_order() {
+        let (send, receive) = channel();
+        let (report, reports) = channel();
+        let thread = std::thread::spawn(move || {
+            let ended = Arc::new(AtomicBool::new(false));
+            let over = ended.clone();
+            speak(
+                receive,
+                move |_| Ok(Ending(over.clone(), false)),
+                Sound(Did::default()),
+                |_| {},
+                move |told| {
+                    ended.store(told != Reading::Lower(None), Ordering::Relaxed);
+                    report.send(told).unwrap();
+                },
+            );
+        });
+        let chosen = Speech {
+            duck: true,
+            ..Speech::default()
+        };
+        send.send(Order::Choose(chosen)).unwrap();
+        send.send(Order::SayVideo("phim".into(), 5.0)).unwrap();
+        let soon = Duration::from_secs(5);
+        assert_eq!(reports.recv_timeout(soon), Ok(Reading::Lower(Some(0.3))));
+        assert_eq!(reports.recv_timeout(soon), Ok(Reading::Lower(None)));
+        drop(send);
+        thread.join().unwrap();
     }
 
     #[test]
@@ -463,20 +760,23 @@ mod tests {
         let mut voice = Spoken::load(&files.voice(), &Speech::default()).unwrap();
         let mut queue = lumina_speech::queue::Queue::default();
         let pause = || std::thread::sleep(std::time::Duration::from_millis(20));
-        queue.say("Xin chào, tôi sẽ đọc phụ đề cho bạn, câu này khá là dài.");
+        queue.say(
+            "Xin chào, tôi sẽ đọc phụ đề cho bạn, câu này khá là dài.",
+            Lane::Game,
+        );
         queue.step(&mut voice).unwrap();
         std::thread::sleep(std::time::Duration::from_secs(1));
-        queue.say("Còn đây là câu thứ hai.");
-        while queue.busy() || voice.playing() {
+        queue.say("Còn đây là câu thứ hai.", Lane::Game);
+        while queue.busy() || voice.on(Lane::Game) {
             queue.step(&mut voice).unwrap();
             pause();
         }
-        queue.say("Câu này bị ngắt giữa chừng.");
+        queue.say("Câu này bị ngắt giữa chừng.", Lane::Game);
         queue.step(&mut voice).unwrap();
         pause();
-        queue.clear(&mut voice);
-        queue.say("Và đọc lại được.");
-        while queue.busy() || voice.playing() {
+        queue.clear(Lane::Game, &mut voice);
+        queue.say("Và đọc lại được.", Lane::Game);
+        while queue.busy() || voice.on(Lane::Game) {
             queue.step(&mut voice).unwrap();
             pause();
         }
@@ -533,7 +833,7 @@ mod tests {
             send.send(order).unwrap();
         }
         let load = |_: &Speech| Ok(Fake(Did::default()));
-        speak(orders, load, Sound(told.clone()), |_| {});
+        speak(orders, load, Sound(told.clone()), |_| {}, |_| {});
         assert_eq!(
             *told.borrow(),
             [
