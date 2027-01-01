@@ -8,14 +8,15 @@ use std::{
         mpsc::{Receiver, RecvTimeoutError},
         Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lumina_core::profiles::Speech;
+use lumina_duck::{Ducker, Game, Notes, WindowsMixer};
 use lumina_speech::{
     queue::{Output, Queue},
     stretch::Stretcher,
-    usual_speed, Tts, SAMPLE_RATE, VOICES,
+    usual_speed, without_fillers, Tts, SAMPLE_RATE, VOICES,
 };
 use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
 
@@ -38,6 +39,10 @@ pub enum Order {
     Choose(Speech),
     /// Stop, and forget what waits.
     Silence,
+    /// The window now read, whose sound may be lowered.
+    Game(Option<Game>),
+    /// The program is ending.
+    Quit,
 }
 
 /// A voice and where it is heard.
@@ -45,11 +50,46 @@ pub trait Voice: Output {
     fn choose(&mut self, speech: &Speech) -> Result<(), String>;
 }
 
-/// Takes orders until the senders are gone. The voice is loaded for the first line, so that it
+/// The game's sound, lowered while a line is read.
+pub trait Lower {
+    /// What is left of it then; None leaves it alone.
+    fn choose(&mut self, level: Option<f32>);
+    fn game(&mut self, game: Option<Game>);
+    fn tick(&mut self, speaking: bool) -> Result<(), String>;
+    /// Puts it back at once.
+    fn release(&mut self);
+    /// It is not yet as it was.
+    fn busy(&self) -> bool;
+}
+
+impl<N: Notes> Lower for Ducker<WindowsMixer, N> {
+    fn choose(&mut self, level: Option<f32>) {
+        self.set_level(level);
+    }
+
+    fn game(&mut self, game: Option<Game>) {
+        self.set_game(game);
+    }
+
+    fn tick(&mut self, speaking: bool) -> Result<(), String> {
+        Ducker::tick(self, Instant::now(), speaking)
+    }
+
+    fn release(&mut self) {
+        Ducker::release(self);
+    }
+
+    fn busy(&self) -> bool {
+        Ducker::busy(self)
+    }
+}
+
+/// Takes orders until told to quit or the senders are gone. The voice is loaded for the first line, so that it
 /// costs nothing to someone who is never read to.
 pub fn speak<V: Voice>(
     orders: Receiver<Order>,
     mut load: impl FnMut(&Speech) -> Result<V, String>,
+    mut game: impl Lower,
     tell: impl Fn(String),
 ) {
     let mut queue = Queue::default();
@@ -58,16 +98,17 @@ pub fn speak<V: Voice>(
     // Not tried again, and not told again, until switched off and on.
     let mut failed = false;
     loop {
-        let order = if queue.busy() {
+        let speaking = queue.busy() || voice.as_ref().is_some_and(Output::playing);
+        let order = if speaking || game.busy() {
             match orders.recv_timeout(WATCH) {
                 Ok(order) => Some(order),
                 Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => break,
             }
         } else {
             match orders.recv() {
                 Ok(order) => Some(order),
-                Err(_) => return,
+                Err(_) => break,
             }
         };
         match order {
@@ -82,11 +123,16 @@ pub fn speak<V: Voice>(
                     }
                 }
                 if voice.is_some() {
-                    queue.say(&line);
+                    if speech.skip_fillers {
+                        queue.say(&without_fillers(&line, &speech.fillers));
+                    } else {
+                        queue.say(&line);
+                    }
                 }
             }
             Some(Order::Choose(chosen)) => {
                 speech = chosen;
+                game.choose((speech.on && speech.duck).then_some(speech.duck_level));
                 if !speech.on {
                     failed = false;
                 }
@@ -103,7 +149,10 @@ pub fn speak<V: Voice>(
                 if let Some(voice) = &mut voice {
                     queue.clear(voice);
                 }
+                game.release();
             }
+            Some(Order::Game(watched)) => game.game(watched),
+            Some(Order::Quit) => break,
             None => {}
         }
         if let Some(voice) = &mut voice {
@@ -111,7 +160,12 @@ pub fn speak<V: Voice>(
                 tell(error);
             }
         }
+        let speaking = queue.busy() || voice.as_ref().is_some_and(Output::playing);
+        if let Err(error) = game.tick(speaking) {
+            tell(error);
+        }
     }
+    game.release();
 }
 
 /// ViVut, played on the computer's usual output.
@@ -316,6 +370,7 @@ mod tests {
                     Err("no voice".into())
                 }
             },
+            Sound(Did::default()),
             |error| told.borrow_mut().push(error),
         );
         let did = did.borrow().clone();
@@ -343,6 +398,19 @@ mod tests {
         assert_eq!(speed_of(&speech), 1.0);
         speech.voice = "vf_mai_anh".into();
         assert_eq!(speed_of(&speech), 1.2);
+    }
+
+    #[test]
+    fn the_fillers_are_not_read_unless_asked_for() {
+        let line = "H\u{1eeb}m... \u{1eeb}m, \u{111}i th\u{f4}i.";
+        let (did, _, _) = run(&[say(line), say("Hmm.")], true);
+        assert_eq!(did, ["\u{111}i th\u{f4}i."]);
+        let kept = Order::Choose(Speech {
+            on: true,
+            skip_fillers: false,
+            ..Speech::default()
+        });
+        assert_eq!(run(&[kept, say("Hmm.")], true).0, ["Hmm."]);
     }
 
     #[test]
@@ -412,5 +480,70 @@ mod tests {
             queue.step(&mut voice).unwrap();
             pause();
         }
+    }
+
+    /// Stands for the game's sound, and notes what it was told.
+    struct Sound(Did);
+
+    impl Lower for Sound {
+        fn choose(&mut self, level: Option<f32>) {
+            self.0.borrow_mut().push(format!("level {level:?}"));
+        }
+        fn game(&mut self, game: Option<Game>) {
+            let program = game.map(|game| game.program);
+            self.0.borrow_mut().push(format!("game {program:?}"));
+        }
+        fn tick(&mut self, speaking: bool) -> Result<(), String> {
+            if speaking {
+                self.0.borrow_mut().push("speaking".into());
+            }
+            Ok(())
+        }
+        fn release(&mut self) {
+            self.0.borrow_mut().push("release".into());
+        }
+        fn busy(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn the_games_sound_follows_the_choices_and_is_put_back_at_the_end() {
+        let told = Did::default();
+        let (send, orders) = channel();
+        let chosen = |on, duck| {
+            Order::Choose(Speech {
+                on,
+                duck,
+                ..Speech::default()
+            })
+        };
+        let game = Game {
+            window: 1,
+            program: "game.exe".into(),
+        };
+        for order in [
+            chosen(true, true),
+            chosen(false, true),
+            chosen(true, false),
+            Order::Game(Some(game)),
+            Order::Silence,
+            Order::Quit,
+        ] {
+            send.send(order).unwrap();
+        }
+        let load = |_: &Speech| Ok(Fake(Did::default()));
+        speak(orders, load, Sound(told.clone()), |_| {});
+        assert_eq!(
+            *told.borrow(),
+            [
+                "level Some(0.3)",
+                "level None",
+                "level None",
+                "game Some(\"game.exe\")",
+                "release",
+                "release",
+            ]
+        );
     }
 }

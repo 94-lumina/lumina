@@ -199,9 +199,119 @@ fn each_box_of_the_overlay_says_its_change_in_both_windows() {
             let said = clicked(&view, label);
             assert!(says(&said, &Message::Overlay(wanted)), "{label}: {said:?}");
         }
-        // Translating is not built.
+        let translated = Message::Overlay(Overlay {
+            translated: true,
+            ..usual
+        });
+        assert!(says(&clicked(&view, "Sub dịch"), &translated));
+        // Vietnamese subtitles are not translated.
+        view.state.language = Language::Vietnamese;
         assert!(clicked(&view, "Sub dịch").is_empty());
     }
+}
+
+#[test]
+fn the_settings_of_the_game_come_with_its_profile() {
+    let mut view = settings();
+    assert!(has(&view, "Theo game") && has(&view, "Chung"));
+    assert!(says(&clicked(&view, NEW), &Message::NewProfile));
+    // Of English subtitles: how their translation speaks and what it leaves as it is.
+    assert!(has(&view, "Xưng hô"));
+    view.state.names.add("Mirel");
+    assert!(says(&clicked(&view, "Danh sách (1)"), &Message::ShowNames));
+    let mut off = view.state.names.clone();
+    off.keep = false;
+    let said = clicked(&view, "Từ không dịch");
+    assert!(says(&said, &Message::Names(off)));
+    view.state.language = Language::Vietnamese;
+    assert!(!has(&view, "Xưng hô") && !has(&view, "Từ không dịch"));
+    view.state.profile = "Crown".into();
+    view.asking = true;
+    assert!(has(&view, "Vùng, xưng hô và từ không dịch của nó sẽ mất."));
+}
+
+#[test]
+fn reading_is_offered_while_translating_and_with_it_the_fillers() {
+    let mut view = settings();
+    assert!(!has(&view, "Đọc phụ đề thành tiếng"));
+    view.state.overlay.translated = true;
+    assert!(has(&view, "Đọc phụ đề thành tiếng"));
+    assert!(!has(&view, "Bỏ từ đệm"), "nothing is read");
+    view.state.speech.on = true;
+    let mut kept = view.state.speech.clone();
+    kept.skip_fillers = false;
+    assert!(says(&clicked(&view, "Bỏ từ đệm"), &Message::Speech(kept)));
+    assert!(says(
+        &clicked(&view, "Sửa danh sách"),
+        &Message::ShowFillers
+    ));
+    assert!(!has(&view, "Âm game còn"), "not asked for");
+    let mut lowered = view.state.speech.clone();
+    lowered.duck = true;
+    let said = clicked(&view, "Giảm âm game khi đọc");
+    assert!(says(&said, &Message::Speech(lowered.clone())));
+    view.state.speech = lowered;
+    assert!(has(&view, "Âm game còn") && has(&view, "30%"));
+}
+
+fn listed(screen: Screen) -> View {
+    View { screen, ..reader() }
+}
+
+#[test]
+fn the_names_are_removed_added_and_taken_back() {
+    let mut view = listed(Screen::Names);
+    assert!(has(&view, "Chưa có từ nào. Tên riêng được học khi dịch."));
+    view.state.names.add("Mirel");
+    let mut removed = view.state.names.clone();
+    removed.block("Mirel");
+    assert!(says(
+        &clicked(&view, DELETE),
+        &Message::Names(removed.clone())
+    ));
+    // The default profile serves every game without one of its own.
+    assert!(has(&view, "Dùng chung cho các game chưa có profile riêng."));
+    view.typed = "Aldren".into();
+    assert!(says(&clicked(&view, "Thêm"), &Message::AddTyped));
+    view.state.names = removed.clone();
+    assert!(!has(&view, "Khôi phục"), "folded away at first");
+    assert!(says(&clicked(&view, "Đã chặn (1)"), &Message::ShowBlocked));
+    view.blocked_open = true;
+    let mut restored = removed;
+    restored.add("Mirel");
+    assert!(says(
+        &clicked(&view, "Khôi phục"),
+        &Message::Names(restored)
+    ));
+    assert!(says(&clicked(&view, "Quay lại"), &Message::Back));
+}
+
+#[test]
+fn the_fillers_are_removed_added_and_reset() {
+    let mut view = listed(Screen::Fillers);
+    view.state.speech.fillers = vec!["uh".into()];
+    let mut none = view.state.speech.clone();
+    none.fillers.clear();
+    assert!(says(&clicked(&view, DELETE), &Message::Speech(none)));
+    let mut usual = view.state.speech.clone();
+    usual.fillers = Speech::default().fillers;
+    assert!(says(
+        &clicked(&view, "Khôi phục mặc định"),
+        &Message::Speech(usual)
+    ));
+    view.typed = "mm".into();
+    assert!(says(&clicked(&view, "Thêm"), &Message::AddTyped));
+}
+
+#[test]
+fn the_reader_shows_the_translation_under_the_line_while_translating() {
+    let mut view = reader();
+    view.state.overlay.translated = true;
+    view.entries = vec![sample(|e| {
+        e.done = false;
+        e.translation = Some("Cây cầu cũ".into());
+    })];
+    assert!(has(&view, "Cây cầu cũ"));
 }
 
 #[test]
@@ -486,7 +596,19 @@ fn pictures_of_the_screens() {
     let mut chosen = settings();
     chosen.state.language = Language::Vietnamese;
     chosen.state.speech.on = true;
+    chosen.state.speech.duck = true;
     chosen.state.speech.voice = "vf_kim_thanh".into();
+    let translate = |view: &mut View| {
+        view.state.overlay.translated = true;
+        view.state.style = "epic".into();
+        for entry in &mut view.entries {
+            entry.translation = Some("Cây cầu cũ sẽ không đỡ nổi cả hai chúng ta.".into());
+        }
+    };
+    let mut translated = line(|e| e.done = false);
+    translate(&mut translated);
+    let mut styled = settings();
+    translate(&mut styled);
     let mut long = line(|_| {});
     let title = "IRON CROWN — Chapter Three: The Old Bridge at Night (Direct3D 12, 64-bit)";
     long.state.window = Some(Listed {
@@ -506,12 +628,23 @@ fn pictures_of_the_screens() {
     let _ = std::fs::remove_file(folder.join("list-open-tiny-skia.png"));
     let taken = opened_list.snapshot(&style::theme()).unwrap();
     assert!(taken.matches_image(folder.join("list-open")).unwrap());
+    let mut names = listed(Screen::Names);
+    names.state.profile = "Crown".into();
+    names.state.names.add("Aldren the Bold");
+    names.state.names.add("Mirel");
+    names.state.names.block("Aldrcn");
+    names.blocked_open = true;
+    let fillers = listed(Screen::Fillers);
     for (name, view_of) in [
         ("reader-open", &opened),
+        ("names", &names),
+        ("fillers", &fillers),
         ("reader-rows", &rows),
         ("popup", &popup),
         ("reader-aloud", &aloud),
         ("settings", &chosen),
+        ("reader-translated", &translated),
+        ("settings-translating", &styled),
         ("areas", &named),
         ("areas-naming", &naming),
         ("areas-asking", &asking),

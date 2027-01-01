@@ -1,12 +1,12 @@
-Status: done 2027-01-01; tried and accepted by the owner.
+Status: done 2027-01-01, lowering the game's sound 2027-01-02; tried and accepted by the owner.
 
 # Reading subtitles aloud
 
 Vietnamese text is spoken by a synthetic voice while the owner plays. The speaker takes
-Vietnamese text and does not care where it came from: read from the screen now, translated from
-English later (translation is not built).
+Vietnamese text and does not care where it came from: read from the screen, or translated from
+English ([translation](translation.md)).
 
-Not here: other languages' voices, lowering the game's sound, mood tags, streaming.
+Not here: other languages' voices, mood tags, streaming.
 
 ## The engine
 
@@ -28,9 +28,14 @@ one without).
 
 - A line is spoken when it is **first shown**. The recorded text is better, but exists only
   once the subtitle has left.
-- Only while the switch is on (off at first) and the subtitle language is Vietnamese.
+- Only while the switch is on (off at first) and there are Vietnamese lines: Vietnamese
+  subtitles, or English ones being translated, of which the translation is spoken when it arrives.
 - What is spoken is not what is shown: brackets with their contents and a leading `- ` are
   left out. A line with nothing left is silent. Shown and recorded text do not change.
+- Sounds of hesitation ("hm", "uh", "ừm"...) are not read ("Bỏ từ đệm", on at first), with the
+  punctuation on them; what is shown keeps them. The list is the user's, for all profiles. A
+  word matches however long its letters are drawn out, not when shorter. Not in the list at
+  first: sounds that answer, ask or feel ("ừ", "huh", "à", "ha").
 - A mark read wrong is heard as a wrong tone.
 
 ## Queue
@@ -40,13 +45,30 @@ about 1.4 times its speed, **keeping the pitch** (time stretching of the made au
 voice model's `speed`, which cannot change a line already made). **No line is ever dropped** to
 catch up (the owner's choice), so in fast dialogue the voice may run behind the screen.
 
-Pausing, changing the subtitle language, choosing a window and switching off stop the voice and
-forget what waits. The voice is loaded for the first line; one that did not load is tried again
+Pausing, changing the subtitle language, choosing a window, switching off and unticking the
+translation stop the voice and forget what waits. The voice is loaded for the first line; one that did not load is tried again
 after switching off and on.
+
+## Lowering the game's sound
+
+While a line is read, the game can be made quieter ("Giảm âm game khi đọc", off at first; for
+all profiles), to 30 % of what it was (10 to 80 %), through Windows' volume mixer: nothing is
+done to the game itself, and it works on a game that runs as administrator.
+
+- Only the sounds of the watched window's program, on every output. Some programs play from a
+  process without a window, so they are matched by the program's file name too.
+- Down and up take about 0.2 s; it stays low for 1 s after a line, so that it does not jump
+  between lines. Pause, another window or language, and quitting put it back at once.
+- A volume the user changes meanwhile is left as they set it.
+- **Windows keeps a program's volume,** even after both have closed. So what to put back is
+  written to `profiles.json` (`lowered`, sound by sound) first, and put back by the next start, or when the program is there
+  again.
+- The game's own voices get quieter with everything else: Windows knows one sound per program.
+- Not reached: a game playing in exclusive mode (rare).
 
 ## Settings
 
-Switch, voice (`vm_adam` at first), speed and volume; kept in `profiles.json` (`speech`), for
+Switch, voice (`vm_adam` at first), speed, volume, the fillers not read and the lowering of the game; kept in `profiles.json` (`speech`), for
 all profiles. The switch is on the reader's screen, all of them in the settings.
 
 Each voice has **its own speed** (the voice model's `speed`), as they do not talk equally fast.
@@ -65,6 +87,7 @@ Hurrying multiplies it (above).
     rust/speech  lumina-speech: text in, samples out (the spike), spoken text, queue, stretching
     rust/app     hands each newly shown line to the voice's thread, plays, shows the settings
     rust/core    knows nothing of the voice; it only keeps the settings
+    rust/duck    lumina-duck: lowering the game's sound, run on the voice's thread
 
 The speaker runs on its own thread, so reading the screen never waits for it. If the voice
 cannot load or fails, it is logged and shown; reading goes on.
@@ -110,6 +133,8 @@ does not carry it. `msvcp140_1.dll` is carried for ONNX Runtime.
   dropped; switched off or another language, nothing is spoken.
 - Time stretching: shorter by the factor, the pitch unchanged.
 - A voice that fails to load is reported and reading goes on.
+- Lowering, against a fake mixer: down, held, back; off; released; the user's own change;
+  put back after a run that ended or a program that closed while low.
 
 ## Accepted when
 

@@ -2,11 +2,10 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 
-use ort::environment::Environment;
-use ort::session::{Session, builder::GraphOptimizationLevel};
-use ort::value::{DynValue, Tensor, TensorElementType, ValueType};
+use lumina_onnx::ort::environment::Environment;
+use lumina_onnx::ort::session::{Session, builder::GraphOptimizationLevel};
+use lumina_onnx::ort::value::{DynValue, Tensor, TensorElementType, ValueType};
 
 use crate::{Part, Result};
 
@@ -206,16 +205,10 @@ fn read_voice(path: &Path) -> Result<Vec<f32>> {
     Ok(voice)
 }
 
-/// ONNX Runtime allows one environment per process, shared by all engines.
+/// The process's one environment, shared with whatever else runs a model.
 pub(crate) fn environment() -> Result<&'static Environment> {
-    static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
-    let built = ENVIRONMENT.get_or_init(|| {
-        // The prebuilt library reports to Microsoft unless told not to.
-        ort::init().with_telemetry(false).build().map_err(|error| {
-            format!("no ONNX Runtime environment ({error}); if the application has one, use Tts::load_in")
-        })
-    });
-    built.as_ref().map_err(|error| error.clone().into())
+    lumina_onnx::environment()
+        .map_err(|error| format!("{error}; if the application has one, use Tts::load_in").into())
 }
 
 fn missing_voice(path: &Path, error: std::io::Error) -> String {

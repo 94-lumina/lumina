@@ -107,14 +107,9 @@ pub fn measurements(entry: &Entry) -> Vec<(&'static str, String)> {
     rows
 }
 
-/// The text on screen now: per area, its newest subtitle if that has not left. `entries`
-/// are newest first.
-pub fn on_screen(entries: &[Entry]) -> Vec<&str> {
-    showing(entries).map(|entry| entry.text.as_str()).collect()
-}
-
-/// Per area, its newest subtitle if that has not left.
-fn showing(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
+/// The subtitles on screen now: per area, its newest if that has not left. `entries` are
+/// newest first.
+pub fn on_screen(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
     let mut newest: BTreeMap<usize, &Entry> = BTreeMap::new();
     for entry in entries {
         newest.entry(entry.area).or_insert(entry);
@@ -122,9 +117,15 @@ fn showing(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
     newest.into_values().filter(|entry| !entry.done)
 }
 
+/// The translation to show beside the text: None if there is none, or it says the same.
+pub fn translation(entry: &Entry) -> Option<&str> {
+    let translation = entry.translation.as_deref()?;
+    (!translation.is_empty() && translation != entry.text).then_some(translation)
+}
+
 /// Something of the subtitle over the game is wanted.
 pub fn ticked(overlay: &Overlay) -> bool {
-    overlay.text || overlay.first_read || overlay.settle || overlay.matching
+    overlay.text || overlay.translated || overlay.first_read || overlay.settle || overlay.matching
 }
 
 /// What goes over the game: (subtitle, small line) for each area that has something.
@@ -133,17 +134,28 @@ pub fn over_game(state: &Snapshot, entries: &[Entry]) -> Vec<(String, String)> {
     if !ticked(&chosen) {
         return Vec::new();
     }
-    showing(entries)
+    let translating = state.translating();
+    // What is not translated is already what the ticked translation asks for.
+    let original = chosen.text || (chosen.translated && !translating);
+    on_screen(entries)
         .filter(|_| !state.paused)
         .map(|entry| {
-            let text = if chosen.text {
-                entry.text.clone()
-            } else {
-                String::new()
-            };
+            let mut lines = Vec::new();
+            if original {
+                lines.push(entry.text.as_str());
+            }
+            let translated = entry.translation.as_ref().filter(|_| translating);
+            // A line that could not be translated is not written twice.
+            let translated = translated.filter(|line| !(original && **line == entry.text));
+            lines.extend(
+                translated
+                    .map(String::as_str)
+                    .filter(|line| !line.is_empty()),
+            );
             let note = measured(entry, chosen.first_read, chosen.settle, chosen.matching);
-            (text, note)
+            (lines.join("\n"), note)
         })
+        .filter(|(text, note)| !text.is_empty() || !note.is_empty())
         .collect()
 }
 
@@ -187,9 +199,49 @@ pub fn dragged(from: (f32, f32), to: (f32, f32), size: (f32, f32)) -> Option<Reg
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use lumina_core::profiles::Overlay;
+    use lumina_core::{language::Language, profiles::Overlay};
 
     use super::*;
+
+    fn texts(entries: &[Entry]) -> Vec<&str> {
+        on_screen(entries)
+            .map(|entry| entry.text.as_str())
+            .collect()
+    }
+
+    fn translating(text: bool, language: Language) -> Snapshot {
+        Snapshot {
+            language,
+            overlay: Overlay {
+                text,
+                translated: true,
+                ..Overlay::default()
+            },
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn over_the_game_goes_the_original_the_translation_or_both() {
+        let entries = [sample(|e| {
+            e.done = false;
+            e.text = "Hi.".into();
+            e.translation = Some("Chào.".into());
+        })];
+        let shown = |state: Snapshot| over_game(&state, &entries)[0].0.clone();
+        assert_eq!(shown(translating(true, Language::English)), "Hi.\nChào.");
+        assert_eq!(shown(translating(false, Language::English)), "Chào.");
+        // Vietnamese subtitles are not translated: the ticked translation shows them as read.
+        assert_eq!(shown(translating(false, Language::Vietnamese)), "Hi.");
+        assert_eq!(shown(translating(true, Language::Vietnamese)), "Hi.");
+    }
+
+    #[test]
+    fn while_a_translation_is_awaited_nothing_empty_goes_over_the_game() {
+        let entries = [sample(|e| e.done = false)];
+        let state = translating(false, Language::English);
+        assert!(over_game(&state, &entries).is_empty());
+    }
 
     pub fn sample(change: impl FnOnce(&mut Entry)) -> Entry {
         let mut entry = Entry {
@@ -198,6 +250,7 @@ pub(crate) mod tests {
             position: 65.2,
             text: "The old bridge will not hold us both.".into(),
             shown_text: "The old bridge will not hold us both.".into(),
+            translation: None,
             done: false,
             confirm_seconds: 0.31,
             first_read_seconds: 0.12,
@@ -276,9 +329,9 @@ pub(crate) mod tests {
             line(0, "Gone.", true),
             line(0, "Older, never ended.", false),
         ];
-        assert_eq!(on_screen(&entries), ["Second area."]);
+        assert_eq!(texts(&entries), ["Second area."]);
         let entries = [line(1, "B", false), line(0, "A", false)];
-        assert_eq!(on_screen(&entries), ["A", "B"]);
+        assert_eq!(texts(&entries), ["A", "B"]);
     }
 
     #[test]

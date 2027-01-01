@@ -36,6 +36,14 @@ impl Fake {
 }
 
 impl Backend for Fake {
+    fn set_names(&mut self, names: Names) -> Result<(), String> {
+        self.state.names = names;
+        Ok(())
+    }
+    fn set_style(&mut self, style: &str) -> Result<(), String> {
+        self.state.style = style.into();
+        Ok(())
+    }
     fn state(&self) -> Snapshot {
         self.state.clone()
     }
@@ -452,4 +460,51 @@ fn the_list_of_windows_opens_and_closes() {
         view.update(Message::Escape, &mut fake),
         Some(Effect::Dismiss)
     );
+}
+
+#[test]
+fn what_is_typed_goes_to_the_list_on_screen_and_back_leads_to_the_settings() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(
+        &mut view,
+        &mut fake,
+        [
+            Message::ShowSettings,
+            Message::ShowNames,
+            Message::Typed(" Mirel ".into()),
+            Message::AddTyped,
+        ],
+    );
+    assert_eq!(view.state.names.known, ["Mirel"]);
+    assert_eq!(view.typed, "");
+    run(&mut view, &mut fake, [Message::Back]);
+    assert_eq!(view.screen, Screen::Settings);
+    run(
+        &mut view,
+        &mut fake,
+        [
+            Message::ShowFillers,
+            Message::Typed("Aha".into()),
+            Message::AddTyped,
+            Message::Typed("aha...".into()),
+            Message::AddTyped,
+        ],
+    );
+    let added = view.state.speech.fillers.iter().filter(|f| *f == "aha");
+    assert_eq!(added.count(), 1);
+    let fillers = &view.state.speech.fillers;
+    assert!(!fillers.iter().any(|filler| filler.ends_with('.')));
+    run(&mut view, &mut fake, [Message::Back, Message::Back]);
+    assert_eq!(view.screen, Screen::Reader);
+    run(
+        &mut view,
+        &mut fake,
+        [
+            Message::ShowSettings,
+            Message::NewProfile,
+            Message::ShowNames,
+        ],
+    );
+    assert_eq!(view.naming, None, "a name half typed is dropped");
 }

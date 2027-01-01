@@ -3,6 +3,7 @@
 pub mod format;
 
 use lumina_core::language::Language;
+use lumina_core::names::Names;
 use lumina_core::{
     profiles::{Areas, Overlay, Speech, DEFAULT_NAME},
     regions::Region,
@@ -31,6 +32,10 @@ pub trait Backend {
     fn set_language(&mut self, language: Language) -> Result<(), String>;
     fn set_overlay(&mut self, overlay: Overlay) -> Result<(), String>;
     fn set_speech(&mut self, speech: Speech) -> Result<(), String>;
+    /// How the translation speaks, kept with the profile.
+    fn set_style(&mut self, style: &str) -> Result<(), String>;
+    /// The names kept untranslated, with the profile.
+    fn set_names(&mut self, names: Names) -> Result<(), String>;
     fn choose_profile(&mut self, name: &str) -> Result<(), String>;
     fn create_profile(&mut self, name: &str) -> Result<(), String>;
     fn delete_profile(&mut self) -> Result<(), String>;
@@ -66,6 +71,15 @@ pub enum Message {
     Language(Language),
     Overlay(Overlay),
     Speech(Speech),
+    Style(String),
+    Names(Names),
+    ShowNames,
+    ShowFillers,
+    /// What is typed to be added to the list on screen.
+    Typed(String),
+    AddTyped,
+    /// The blocked names are unfolded or folded away.
+    ShowBlocked,
     /// A slider about reading aloud is being moved.
     SlidingSpeech(Speech),
     /// It was let go, or left.
@@ -105,6 +119,8 @@ pub enum Screen {
     Reader,
     Areas,
     Settings,
+    Names,
+    Fillers,
 }
 
 #[derive(Default)]
@@ -128,6 +144,9 @@ pub struct View {
     pub asking: bool,
     /// The history row whose measurements are open.
     pub open: Option<String>,
+    /// What is typed for the list on screen.
+    pub typed: String,
+    pub blocked_open: bool,
     /// What the sliders show until it is kept.
     pub sliding: Option<Speech>,
 }
@@ -209,9 +228,20 @@ impl View {
             Message::Overlay(overlay) => {
                 self.change(backend, |app| app.set_overlay(overlay));
             }
+            Message::Style(style) => {
+                self.change(backend, |app| app.set_style(&style));
+            }
             Message::Speech(speech) => {
                 self.change(backend, |app| app.set_speech(speech));
             }
+            Message::Names(names) => {
+                self.change(backend, |app| app.set_names(names));
+            }
+            Message::ShowNames => self.open_list(Screen::Names),
+            Message::ShowFillers => self.open_list(Screen::Fillers),
+            Message::Typed(typed) => self.typed = typed,
+            Message::AddTyped => self.add_typed(backend),
+            Message::ShowBlocked => self.blocked_open = !self.blocked_open,
             Message::SlidingSpeech(speech) => self.sliding = Some(speech),
             Message::SlidSpeech => {
                 if let Some(speech) = self.sliding.take() {
@@ -293,9 +323,45 @@ impl View {
         self.popup && self.screen == Screen::Areas
     }
 
-    /// Back to the reader from whatever screen.
+    fn open_list(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.naming = None;
+        self.typed.clear();
+        self.blocked_open = false;
+    }
+
+    /// Adds what was typed to the list on screen.
+    fn add_typed(&mut self, backend: &mut impl Backend) {
+        let typed = std::mem::take(&mut self.typed);
+        match self.screen {
+            Screen::Names => {
+                let mut names = self.state.names.clone();
+                names.add(&typed);
+                self.change(backend, |app| app.set_names(names));
+            }
+            Screen::Fillers => {
+                let mut speech = self.state.speech.clone();
+                // A word is matched without the punctuation on it.
+                let filler = typed
+                    .trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase();
+                if !filler.is_empty() && !speech.fillers.contains(&filler) {
+                    speech.fillers.push(filler);
+                    self.change(backend, |app| app.set_speech(speech));
+                }
+            }
+            Screen::Reader | Screen::Areas | Screen::Settings => {}
+        }
+    }
+
+    /// Back from a list to the settings, and from any other screen to the reader.
     fn leave(&mut self) {
-        self.screen = Screen::Reader;
+        let list = matches!(self.screen, Screen::Names | Screen::Fillers);
+        self.screen = if list {
+            Screen::Settings
+        } else {
+            Screen::Reader
+        };
         self.picking = false;
         self.naming = None;
         self.asking = false;

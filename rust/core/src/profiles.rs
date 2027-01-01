@@ -14,11 +14,15 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     language::Language,
+    names::Names,
     regions::{Region, MAX_AREAS},
     Error, Result,
 };
 
 pub const DEFAULT_NAME: &str = "Mặc định";
+
+/// The speaking style of a translation until another is chosen.
+pub const USUAL_STYLE: &str = "neutral";
 
 /// The areas of a profile, None for one that is off; `WRITTEN` to `MAX_AREAS` of them.
 pub type Areas = Vec<Option<Region>>;
@@ -47,7 +51,31 @@ pub struct Speech {
     pub speeds: BTreeMap<String, f32>,
     /// 0 to 1.
     pub volume: f32,
+    /// The sounds in `fillers` are not read.
+    pub skip_fillers: bool,
+    pub fillers: Vec<String>,
+    /// The game's sound is lowered while a line is read.
+    pub duck: bool,
+    /// What is left of it then, of what it was.
+    pub duck_level: f32,
 }
+
+/// Sounds of hesitation, English and Vietnamese: what means yes, asks or feels is not among them.
+const FILLERS: [&str; 13] = [
+    "hm",
+    "mm",
+    "um",
+    "uh",
+    "uhm",
+    "er",
+    "erm",
+    "h\u{1eeb}m",
+    "\u{1eeb}m",
+    "\u{1edd}",
+    "\u{1edd}m",
+    "\u{1b0}m",
+    "m\u{1eeb}m",
+];
 
 impl Default for Speech {
     fn default() -> Self {
@@ -56,6 +84,10 @@ impl Default for Speech {
             voice: "vm_adam".into(),
             speeds: BTreeMap::new(),
             volume: 1.0,
+            skip_fillers: true,
+            fillers: FILLERS.map(String::from).to_vec(),
+            duck: false,
+            duck_level: 0.3,
         }
     }
 }
@@ -64,6 +96,8 @@ impl Default for Speech {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Overlay {
     pub text: bool,
+    /// The Vietnamese of English subtitles: ticked, they are translated.
+    pub translated: bool,
     pub first_read: bool,
     pub settle: bool,
     pub matching: bool,
@@ -74,6 +108,7 @@ impl Default for Overlay {
     fn default() -> Self {
         Self {
             text: true,
+            translated: false,
             first_read: false,
             settle: false,
             matching: false,
@@ -103,7 +138,7 @@ pub struct Profiles {
     path: PathBuf,
     default_region: Region,
     /// The file as read: "profiles", "videos" (the Python app's), "programs", "bubbles",
-    /// "threads", "language", "overlay", "overlays" and "speech".
+    /// "threads", "language", "overlay", "overlays", "speech", "styles", "names" and "lowered".
     file: Map<String, Value>,
     set_aside: Option<PathBuf>,
 }
@@ -171,10 +206,65 @@ impl Profiles {
         if self.section_mut("profiles").shift_remove(name).is_none() {
             return Ok(());
         }
+        self.section_mut("styles").shift_remove(name);
+        self.section_mut("names").shift_remove(name);
         for users in ["videos", "programs"] {
             self.section_mut(users)
                 .retain(|_, used| used.as_str() != Some(name));
         }
+        self.write()
+    }
+
+    /// How the translation of a profile's game speaks, by the name the model knows.
+    pub fn style(&self, name: &str) -> &str {
+        let kept = self.section("styles").and_then(|styles| styles.get(name));
+        kept.and_then(Value::as_str).unwrap_or(USUAL_STYLE)
+    }
+
+    pub fn set_style(&mut self, name: &str, style: &str) -> Result<()> {
+        self.section_mut("styles")
+            .insert(name.to_string(), Value::from(style));
+        self.write()
+    }
+
+    /// The names of a profile's game. A new profile has none.
+    pub fn names_of(&self, name: &str) -> Names {
+        let usual = Names::default();
+        let kept = self.section("names").and_then(|names| names.get(name));
+        let list = |key: &str| {
+            let written = kept.and_then(|kept| kept.get(key));
+            written.map_or_else(Vec::new, strings)
+        };
+        Names {
+            keep: kept
+                .and_then(|kept| kept.get("keep"))
+                .and_then(Value::as_bool)
+                .unwrap_or(usual.keep),
+            known: list("known"),
+            blocked: list("blocked"),
+        }
+    }
+
+    pub fn set_names(&mut self, name: &str, names: &Names) -> Result<()> {
+        let kept = json!({
+            "keep": names.keep,
+            "known": names.known,
+            "blocked": names.blocked,
+        });
+        self.section_mut("names").insert(name.to_string(), kept);
+        self.write()
+    }
+
+    /// What a game's sound is to be put back to, noted while it is lowered.
+    pub fn lowered(&self) -> Option<Value> {
+        self.file.get("lowered").cloned()
+    }
+
+    pub fn set_lowered(&mut self, noted: Option<Value>) -> Result<()> {
+        match noted {
+            Some(noted) => self.file.insert("lowered".into(), noted),
+            None => self.file.shift_remove("lowered"),
+        };
         self.write()
     }
 
@@ -252,6 +342,12 @@ impl Profiles {
                 })
                 .collect(),
             volume: number("volume", usual.volume, 0.0, 1.0),
+            skip_fillers: value("skip_fillers")
+                .and_then(Value::as_bool)
+                .unwrap_or(usual.skip_fillers),
+            fillers: value("fillers").map_or(usual.fillers, strings),
+            duck: value("duck").and_then(Value::as_bool).unwrap_or(usual.duck),
+            duck_level: number("duck_level", usual.duck_level, 0.1, 0.8),
         }
     }
 
@@ -261,6 +357,10 @@ impl Profiles {
             "voice": speech.voice,
             "speeds": speech.speeds,
             "volume": speech.volume,
+            "skip_fillers": speech.skip_fillers,
+            "fillers": speech.fillers,
+            "duck": speech.duck,
+            "duck_level": speech.duck_level,
         });
         self.file.insert("speech".into(), kept);
         self.write()
@@ -280,6 +380,7 @@ impl Profiles {
         let align = ALIGNS.iter().find(|(_, name)| Some(*name) == written);
         Overlay {
             text: ticked("text", usual.text),
+            translated: ticked("translated", usual.translated),
             first_read: ticked("first_read", usual.first_read),
             settle: ticked("settle", usual.settle),
             matching: ticked("matching", usual.matching),
@@ -291,6 +392,7 @@ impl Profiles {
         let align = ALIGNS.iter().find(|(align, _)| *align == overlay.align);
         let kept = json!({
             "text": overlay.text,
+            "translated": overlay.translated,
             "first_read": overlay.first_read,
             "settle": overlay.settle,
             "matching": overlay.matching,
@@ -411,6 +513,12 @@ fn file_error(path: &Path, error: std::io::Error) -> Error {
     Error::Profiles(path.display().to_string(), error.to_string())
 }
 
+/// The texts of a written list; what is not one is passed over.
+fn strings(written: &Value) -> Vec<String> {
+    let list = written.as_array().into_iter().flatten();
+    list.filter_map(Value::as_str).map(str::to_string).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,6 +549,7 @@ mod tests {
             voice: "vf_mai_anh".into(),
             speeds: [("vf_mai_anh".to_string(), 1.25)].into(),
             volume: 0.5,
+            ..Speech::default()
         };
         store.set_speech(&chosen).unwrap();
         assert_eq!(open(&path).speech(), chosen);
@@ -602,10 +711,12 @@ mod tests {
         let mut store = open(&path);
         let first = store.overlay();
         assert!(first.text && !first.first_read && !first.settle && !first.matching);
+        assert!(!first.translated, "translating is asked for");
         assert_eq!(first.align, Align::Centre);
         for align in [Align::Left, Align::Right, Align::Centre] {
             let chosen = Overlay {
                 text: false,
+                translated: true,
                 first_read: true,
                 settle: false,
                 matching: true,
@@ -614,6 +725,84 @@ mod tests {
             store.set_overlay(chosen).unwrap();
             assert_eq!(open(&path).overlay(), chosen);
         }
+    }
+
+    #[test]
+    fn each_profile_keeps_its_own_speaking_style() {
+        let path = scratch("style");
+        let mut store = open(&path);
+        assert_eq!(store.style(DEFAULT_NAME), "neutral");
+        store.save("game", vec![Some(DEFAULT)]).unwrap();
+        store.set_style(DEFAULT_NAME, "formal").unwrap();
+        store.set_style("game", "epic").unwrap();
+        assert_eq!(open(&path).style(DEFAULT_NAME), "formal");
+        assert_eq!(open(&path).style("game"), "epic");
+        // A profile made again under the same name starts as the usual one.
+        store.delete("game").unwrap();
+        store.save("game", vec![Some(DEFAULT)]).unwrap();
+        assert_eq!(open(&path).style("game"), "neutral");
+    }
+
+    #[test]
+    fn each_profile_keeps_its_own_names_and_a_new_one_has_none() {
+        let path = scratch("names");
+        let mut store = open(&path);
+        assert_eq!(store.names_of(DEFAULT_NAME), Names::default());
+        let mut names = Names::default();
+        names.add("Aldren");
+        names.block("Dusk");
+        names.keep = false;
+        store.save("game", vec![Some(DEFAULT)]).unwrap();
+        store.set_names("game", &names).unwrap();
+        assert_eq!(open(&path).names_of("game"), names);
+        assert_eq!(open(&path).names_of(DEFAULT_NAME), Names::default());
+        store.delete("game").unwrap();
+        store.save("game", vec![Some(DEFAULT)]).unwrap();
+        assert_eq!(open(&path).names_of("game"), Names::default());
+    }
+
+    #[test]
+    fn the_fillers_left_out_are_kept_and_there_are_some_at_first() {
+        let path = scratch("fillers");
+        let mut store = open(&path);
+        let mut speech = store.speech();
+        assert!(speech.skip_fillers);
+        assert!(speech.fillers.iter().any(|filler| filler == "hm"));
+        assert!(speech.fillers.iter().any(|filler| filler == "\u{1eeb}m"));
+        speech.skip_fillers = false;
+        speech.fillers = vec!["uh".into()];
+        store.set_speech(&speech).unwrap();
+        assert_eq!(open(&path).speech(), speech);
+    }
+
+    #[test]
+    fn lowering_the_game_is_off_at_first_and_kept_within_its_range() {
+        let path = scratch("duck");
+        let mut store = open(&path);
+        let mut speech = store.speech();
+        assert!(!speech.duck);
+        assert_eq!(speech.duck_level, 0.3);
+        speech.duck = true;
+        speech.duck_level = 0.5;
+        store.set_speech(&speech).unwrap();
+        assert_eq!(open(&path).speech(), speech);
+        speech.duck_level = 0.0;
+        store.set_speech(&speech).unwrap();
+        assert_eq!(open(&path).speech().duck_level, 0.1);
+    }
+
+    #[test]
+    fn what_is_to_be_put_back_is_kept_with_the_rest_until_cleared() {
+        let path = scratch("lowered");
+        let mut store = open(&path);
+        assert_eq!(store.lowered(), None);
+        let noted = json!({ "program": "game.exe" });
+        store.set_threads(1).unwrap();
+        store.set_lowered(Some(noted.clone())).unwrap();
+        assert_eq!(open(&path).lowered(), Some(noted));
+        assert_eq!(open(&path).threads(), 1);
+        store.set_lowered(None).unwrap();
+        assert_eq!(open(&path).lowered(), None);
     }
 
     #[test]

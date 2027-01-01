@@ -38,7 +38,7 @@ The picture of the window is taken when the areas screen opens or "Chụp lại"
 - **One-off read:** `Control` may carry one temporary region. The loop, which owns the
   reader, reads it from the next picture, once, without tracking or averaging, and reports
   `Event::Once { lines }`. Nothing calls it in the first version.
-- Not built now: translation (it takes the text outside `core`, engine not chosen), the
+- Not built now: the
   hotkey and the overlay to draw a temporary area.
 
 ## `rust/capture`

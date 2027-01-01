@@ -6,7 +6,7 @@ The subtitle, and how it was read, shown over the game so that the popup need no
 
 ## What the owner asked
 
-- Checkboxes, one each: original text, translated text (disabled: not built), first read,
+- Checkboxes, one each: original text, translated text ([translation](translation.md)), first read,
   settle time, matching readings. Only the original text is ticked at first. Ticks are kept.
 - One place for the box, by the scan area, with three alignments: left, **centre** (the
   default), right.
@@ -109,7 +109,7 @@ Capture takes the game's window only, so the overlay is never read back.
 - Fading: a share of the time gives a share of the opacity; turning back midway starts where
   it was; one picture mixes into another over the area of both; text replaces text at once.
 - Clear window: as large as the game's, under frame and popup; a click on it is reported.
-- Interface: each box and alignment says its change; the translated one cannot be ticked.
+- Interface: each box and alignment says its change; the translated one only for English.
 
 ## Accepted when
 

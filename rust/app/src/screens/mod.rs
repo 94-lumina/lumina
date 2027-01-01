@@ -3,6 +3,7 @@
 mod areas;
 mod canvas;
 mod fit;
+mod lists;
 mod reader;
 mod settings;
 
@@ -75,6 +76,8 @@ pub fn view(view: &View) -> Element<'_, Message> {
         Screen::Reader => reader::view(view),
         Screen::Areas => areas::view(view),
         Screen::Settings => settings::view(view),
+        Screen::Names => lists::names(view),
+        Screen::Fillers => lists::fillers(view),
     })
     .into()
 }

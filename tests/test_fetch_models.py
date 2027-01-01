@@ -104,4 +104,13 @@ def test_every_model_the_package_takes_is_listed():
 
     taken = {Path(source).name for source, _ in build_package.package_files()
              if str(source).endswith(".onnx")}
-    assert taken and taken == set(fetch_models.SHA256) | {"model.onnx"}
+    translation = {name for _, files in fetch_models.TRANSLATION.values() for name, _, _ in files.values()}
+    ours = {name for name in translation if name.endswith(".onnx")}
+    assert taken and taken == set(fetch_models.SHA256) | {"model.onnx"} | ours
+
+
+def test_the_translation_has_every_file_the_app_loads():
+    source = Path(__file__).resolve().parent.parent / "rust" / "translate" / "src" / "lib.rs"
+    loaded = set(re.findall(r'join\("([\w.]+)"\)', source.read_text(encoding="utf-8")))
+    names = {name for _, files in fetch_models.TRANSLATION.values() for name, _, _ in files.values()}
+    assert loaded and loaded <= names and {"LICENSE", "NOTICE", "cases.json"} <= names

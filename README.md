@@ -2,7 +2,8 @@
 
 Live reader for the English or Vietnamese subtitles of a game: it watches areas of the game's
 window and shows each subtitle once. PP-OCR models on OpenVINO, CPU only, Windows. Written in Rust with
-an iced interface. Vietnamese subtitles can also be read aloud (ViVut).
+an iced interface. English subtitles can be translated into Vietnamese
+([lumina-en2vi](https://github.com/94-lumina/lumina-en2vi)), and Vietnamese lines read aloud (ViVut).
 
 - Use: unzip the package and start `lumina.exe`. Choose the game's window, then press
   "Hiện trong game": the app becomes a small button over the game.

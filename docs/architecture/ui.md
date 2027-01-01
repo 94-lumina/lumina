@@ -86,8 +86,10 @@ has a button that copies its text.
 
 - **Reader:** the window to read, going into the game, the switch for reading aloud, the
   subtitle on screen and the history. Only what is used while playing.
-- **Settings** (the gear, in both windows): the game's language, what the subtitle over the
-  game shows, voice, its speed and volume, reading threads.
+- **Settings** (the gear, in both windows), in two parts. By game: the profile and, for
+  English subtitles, the speaking style and the words not translated. For all: the game's language, what the
+  subtitle over the game shows, voice, its speed, volume and fillers, reading threads.
+- **Words not translated** and **fillers:** a list each, opened from the settings; back leads there.
 - **Areas:** in the main window the picture takes the room left, in its own shape, and
   nothing scrolls. In the popup they are drawn on the game (below).
 - **The window to read:** the field is one line, cut with "…" to the measured width

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use lumina_core::language::Language;
+use lumina_core::names::Names;
 use lumina_core::{
     profiles::{Areas, Overlay, Profiles, Speech, SubtitlePlace, DEFAULT_NAME},
     regions::{Region, MAX_AREAS},
@@ -71,6 +72,39 @@ impl Session {
 
     pub fn set_overlay(&mut self, overlay: Overlay) -> Result<()> {
         self.store.set_overlay(overlay).map_err(said)
+    }
+
+    /// How the translation speaks with this profile.
+    pub fn style(&self) -> String {
+        let kept = self.store.style(&self.profile);
+        let known = lumina_translate::STYLES.contains(&kept);
+        let style = if known {
+            kept
+        } else {
+            lumina_translate::STYLES[0]
+        };
+        style.to_string()
+    }
+
+    pub fn set_style(&mut self, style: &str) -> Result<()> {
+        self.store.set_style(&self.profile, style).map_err(said)
+    }
+
+    /// The names of this profile's game.
+    pub fn names_kept(&self) -> Names {
+        self.store.names_of(&self.profile)
+    }
+
+    pub fn set_names_kept(&mut self, names: &Names) -> Result<()> {
+        self.store.set_names(&self.profile, names).map_err(said)
+    }
+
+    pub fn lowered(&self) -> Option<lumina_duck::Value> {
+        self.store.lowered()
+    }
+
+    pub fn set_lowered(&mut self, noted: Option<lumina_duck::Value>) -> Result<()> {
+        self.store.set_lowered(noted).map_err(said)
     }
 
     pub fn speech(&self) -> Speech {
@@ -180,8 +214,10 @@ impl Session {
         if self.store.names().contains(&name) {
             return Err(format!("Đã có profile tên \"{name}\"."));
         }
+        let style = self.style();
         self.store.save(name, self.areas.clone()).map_err(said)?;
         self.profile = name.to_string();
+        self.set_style(&style)?;
         self.remember()
     }
 

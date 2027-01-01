@@ -14,9 +14,11 @@ packaged = []
 
 [dependencies]
 lumina-core = { path = "../core" }
+lumina-duck = { path = "../duck" }
 lumina-capture = { path = "../capture" }
 lumina-overlay = { path = "../overlay" }
 lumina-speech = { path = "../speech" }
+lumina-translate = { path = "../translate" }
 # Drawn on the processor (`tiny-skia`), without the graphics card.
 iced = { version = "0.14", default-features = false, features = [
     "tiny-skia",

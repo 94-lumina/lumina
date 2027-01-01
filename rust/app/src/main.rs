@@ -20,10 +20,12 @@ mod session;
 mod speech;
 mod stats;
 mod style;
+mod translator;
 mod tray;
 mod ui;
 mod view;
 
+use lumina_duck::{Ducker, WindowsMixer};
 use std::{cell::RefCell, panic, sync::Arc, thread, time::Duration};
 
 use backend::{App, Inner, Signal};
@@ -115,7 +117,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     }
     // After the check for a running app: opening empties result.txt.
     let (voice, lines) = std::sync::mpsc::channel();
-    let app = Arc::new(App::new(open()?, signals, voice, paths::log()));
+    let (translator, requests) = std::sync::mpsc::channel();
+    let app = Arc::new(App::new(open()?, signals, voice, translator, paths::log()));
     let looker = app.clone();
     // Ends with the program.
     thread::spawn(move || loop {
@@ -123,12 +126,25 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         looker.look_at_screen();
     });
     let teller = app.clone();
-    let voice_files = files.voice();
+    let translation_files = files.translation();
     // It does nothing until the first line is handed to it.
     thread::spawn(move || {
+        translator::work(
+            requests,
+            || translator::load(&translation_files),
+            |key, source, translation| teller.translated(&key, &source, translation),
+            |error| teller.heard(News::Error(error)),
+        );
+    });
+    let teller = app.clone();
+    let noted = backend::Noted(app.clone());
+    let voice_files = files.voice();
+    // It does nothing until the first line is handed to it.
+    let voice = thread::spawn(move || {
         let load =
             |chosen: &lumina_core::profiles::Speech| speech::Spoken::load(&voice_files, chosen);
-        speech::speak(lines, load, |error| teller.heard(News::Error(error)));
+        let game = Ducker::new(WindowsMixer, noted);
+        speech::speak(lines, load, game, |error| teller.heard(News::Error(error)));
     });
     let teller = app.clone();
     let models = move |language| files.models(language);
@@ -147,6 +163,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     }
     let ran = run(app.clone(), inbox);
     app.finish();
+    // It puts the game's sound back before it ends.
+    let _ = voice.join();
     ran.map_err(|error| format!("Không mở được cửa sổ: {error}").into())
 }
 

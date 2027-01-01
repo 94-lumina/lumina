@@ -1,4 +1,4 @@
-Status: live document; last updated 2027-01-01.
+Status: live document; last updated 2027-01-02.
 
 # Plan
 
@@ -30,6 +30,7 @@ Fixes, UI adjustments and follow-ups get no row; how they behave goes to the mod
 | Vietnamese subtitles | done 2026-12-31, see [languages](../architecture/languages.md) |
 | Vietnamese subtitles read aloud | done 2027-01-01, see [speech](../architecture/speech.md) |
 | Settings screen, a speed for each voice, the areas screen | done 2027-01-01, see [ui](../architecture/ui.md) |
+| English subtitles translated into Vietnamese | done 2027-01-02, see [translation](../architecture/translation.md) |
 
 ## Open items
 

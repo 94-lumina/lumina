@@ -10,8 +10,8 @@ pub mod stretch;
 
 pub use engine::{Engine, SAMPLE_RATE};
 pub use frontend::{Frontend, Part};
-pub use ort;
-pub use spoken::spoken;
+pub use lumina_onnx::ort;
+pub use spoken::{spoken, without_fillers};
 
 use std::error::Error;
 use std::path::{Path, PathBuf};

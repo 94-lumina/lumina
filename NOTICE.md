@@ -30,6 +30,13 @@ it: see [its notice](rust/speech/NOTICE).
 The program also has [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.31.0 built in
 (MIT, with the notices of what it is made of, which the package carries) and QuickJS-ng (MIT).
 
+## Translation
+
+`fetch_models.py` takes [lumina-en2vi](https://github.com/94-lumina/lumina-en2vi) 0.1.2, Apache
+License 2.0, from its own releases into `models/translation/`; the package carries it with its
+notice, which credits the training data. `rust/translate` is a port of the text handling of its
+`standalone.py`.
+
 ## Word list
 
 `rust/core/data/words.txt` is the ENABLE word list, in the public domain.

@@ -9,17 +9,20 @@ use std::{
 use iced::futures::channel::mpsc::UnboundedSender;
 use lumina_capture::WindowInfo;
 use lumina_core::language::Language;
+use lumina_core::names::Names;
 use lumina_core::profiles::{Align, Areas, Overlay, Speech, SubtitlePlace};
+use lumina_duck::{Game, Notes, Value};
 use lumina_overlay::{
     geometry::Place,
     subtitle::{self, Anchor, Block, Subtitle},
     Event,
 };
+use lumina_translate::{names_in, without_sounds};
 
 use crate::{
     display::Display,
     entry::Entry,
-    history::History,
+    history::{Arrived, History},
     log,
     mode::Input,
     model::{Listed, Picture, Snapshot},
@@ -27,6 +30,7 @@ use crate::{
     result_file::ResultFile,
     session::{Result, Session},
     speech::Order,
+    translator::Request,
     view::{format, Backend},
 };
 
@@ -90,6 +94,8 @@ pub struct App {
     signals: UnboundedSender<Signal>,
     /// Orders to the voice's thread.
     voice: Sender<Order>,
+    /// Lines for the translation's thread.
+    translator: Sender<Request>,
     log: PathBuf,
 }
 
@@ -106,6 +112,7 @@ impl App {
         inner: Inner,
         signals: UnboundedSender<Signal>,
         voice: Sender<Order>,
+        translator: Sender<Request>,
         log: PathBuf,
     ) -> Self {
         let shared = Arc::new(Shared::default());
@@ -120,6 +127,7 @@ impl App {
             reader: Mutex::new(None),
             signals,
             voice,
+            translator,
             log,
         }
     }
@@ -162,6 +170,7 @@ impl App {
         let overlay = inner.session.overlay();
         let state = Snapshot {
             paused: self.shared.paused(),
+            language: self.shared.language(),
             overlay,
             ..Snapshot::default()
         };
@@ -244,21 +253,22 @@ impl App {
                 self.lock().error = Some(error);
             }
             News::Subtitle { entry, done } => {
-                if done {
-                    let mut inner = self.lock();
-                    let written = inner
-                        .results
-                        .as_mut()
-                        .map(|results| results.line(entry.position, entry.area, &entry.text));
-                    if let Some(Err(error)) = written {
-                        let failed = format!("Không ghi được result.txt: {error}");
-                        log::write(&self.log, &failed);
-                        inner.error = Some(failed);
-                        inner.results = None;
-                    }
-                }
                 if self.lock().history.report(&entry) {
                     self.tell(Signal::Subtitle);
+                }
+                // Once when shown, and again only if the text was put right.
+                if self.translating() && (!done || entry.text != entry.shown_text) {
+                    let style = self.lock().session.style();
+                    self.ask(&entry, style);
+                }
+                if done && self.translating() {
+                    self.learn_names(&entry.text);
+                }
+                // After asking, so that the file knows a translation is on its way.
+                if done {
+                    self.record(|results| {
+                        results.line(&entry.key, entry.position, entry.area, &entry.text)
+                    });
                 }
                 if !done {
                     if self.shared.language() == Language::Vietnamese
@@ -281,14 +291,89 @@ impl App {
         }
     }
 
+    /// Writes to result.txt; a file that cannot be written is told once and left.
+    fn record(&self, write: impl FnOnce(&mut ResultFile) -> std::io::Result<()>) {
+        let mut inner = self.lock();
+        if let Some(Err(error)) = inner.results.as_mut().map(write) {
+            let failed = format!("Không ghi được result.txt: {error}");
+            log::write(&self.log, &failed);
+            inner.error = Some(failed);
+            inner.results = None;
+        }
+    }
+
+    /// English subtitles are being translated.
+    fn translating(&self) -> bool {
+        self.shared.language() == Language::English && self.lock().session.overlay().translated
+    }
+
+    /// Hands a subtitle to the translation's thread.
+    fn ask(&self, entry: &Entry, style: String) {
+        if let Some(results) = self.lock().results.as_mut() {
+            results.asked(&entry.key, &entry.text);
+        }
+        let seen = names_in(&without_sounds(&entry.text));
+        let names = self.lock().session.names_kept().to_keep(&seen);
+        // It ends only with the program.
+        let _ = self.translator.send(Request::Line {
+            key: entry.key.clone(),
+            area: entry.area,
+            position: entry.position,
+            text: entry.text.clone(),
+            style,
+            names,
+        });
+    }
+
+    /// Only what was recorded is learned from: a misreading on screen is soon put right.
+    fn learn_names(&self, text: &str) {
+        let mut inner = self.lock();
+        let mut names = inner.session.names_kept();
+        if !names.keep || !names.learn(&names_in(&without_sounds(text))) {
+            return;
+        }
+        if let Err(error) = inner.session.set_names_kept(&names) {
+            log::write(&self.log, &error);
+            inner.error = Some(error);
+        }
+    }
+
+    fn forget_scene(&self) {
+        let _ = self.translator.send(Request::Forget);
+    }
+
+    /// A translation has arrived; None if the line could not be translated, which then stands
+    /// as it was read.
+    pub fn translated(&self, key: &str, source: &str, translation: Option<String>) {
+        self.record(|results| results.translated(key, source, translation.as_deref()));
+        let translating = self.translating();
+        let speak = {
+            let mut inner = self.lock();
+            let shown = translation.as_deref().unwrap_or(source);
+            let arrived = inner.history.translated(key, source, shown);
+            if arrived == Arrived::Stale {
+                return;
+            }
+            arrived == Arrived::First
+                && translating
+                && inner.session.speech().on
+                && !self.shared.paused()
+        };
+        if let Some(line) = translation.filter(|line| speak && !line.is_empty()) {
+            self.order(Order::Say(line));
+        }
+        self.tell(Signal::Subtitle);
+    }
+
     /// Tells the voice's thread.
     fn order(&self, order: Order) {
         // It ends only with the program.
         let _ = self.voice.send(order);
     }
 
-    /// Stops the reader and closes result.txt; for the end of the program.
+    /// Stops the reader and the voice and closes result.txt; for the end of the program.
     pub fn finish(&self) {
+        self.order(Order::Quit);
         self.shared.quit();
         let reader = self.reader.lock().ok().and_then(|mut slot| slot.take());
         if let Some(reader) = reader {
@@ -299,6 +384,19 @@ impl App {
             // The app is closing; there is no one left to tell.
             let _ = results.finish();
         }
+    }
+}
+
+/// The game's volume to put back, kept with the settings: one file holds all that is kept.
+pub struct Noted(pub Arc<App>);
+
+impl Notes for Noted {
+    fn read(&self) -> Option<Value> {
+        self.0.lock().session.lowered()
+    }
+
+    fn write(&mut self, noted: Option<Value>) -> Result<()> {
+        self.0.lock().session.set_lowered(noted)
     }
 }
 
@@ -316,6 +414,8 @@ impl Backend for Arc<App> {
             paused: self.shared.paused(),
             overlay: inner.session.overlay(),
             speech: inner.session.speech(),
+            style: inner.session.style(),
+            names: inner.session.names_kept(),
             language: inner.session.language(),
             threads: inner.session.threads(),
             profile: inner.session.profile().to_string(),
@@ -355,6 +455,10 @@ impl Backend for Arc<App> {
             session.watch(&window.program);
             Ok(())
         })?;
+        self.order(Order::Game(Some(Game {
+            window: window.id,
+            program: window.program.clone(),
+        })));
         {
             let mut inner = self.lock();
             inner.window = Some(window);
@@ -363,6 +467,7 @@ impl Backend for Arc<App> {
         }
         self.shared.watch(id);
         self.order(Order::Silence);
+        self.forget_scene();
         self.tell(Signal::Input(Input::Watching));
         Ok(())
     }
@@ -383,7 +488,38 @@ impl Backend for Arc<App> {
     }
 
     fn set_overlay(&mut self, overlay: Overlay) -> Result<()> {
+        let was = self.translating();
         self.lock().session.set_overlay(overlay)?;
+        let is = self.translating();
+        if is && !was {
+            // What is on screen is translated at once, not only what comes next.
+            let (waiting, style) = {
+                let inner = self.lock();
+                let waiting: Vec<Entry> = format::on_screen(inner.history.entries())
+                    .filter(|entry| entry.translation.is_none())
+                    .cloned()
+                    .collect();
+                (waiting, inner.session.style())
+            };
+            for entry in waiting {
+                self.ask(&entry, style.clone());
+            }
+        } else if was && !is {
+            self.order(Order::Silence);
+            self.forget_scene();
+        }
+        self.tell(Signal::Changed);
+        Ok(())
+    }
+
+    fn set_style(&mut self, style: &str) -> Result<()> {
+        self.lock().session.set_style(style)?;
+        self.tell(Signal::Changed);
+        Ok(())
+    }
+
+    fn set_names(&mut self, names: Names) -> Result<()> {
+        self.lock().session.set_names_kept(&names)?;
         self.tell(Signal::Changed);
         Ok(())
     }
@@ -405,6 +541,7 @@ impl Backend for Arc<App> {
         drop(inner);
         if changed {
             self.order(Order::Silence);
+            self.forget_scene();
         }
         self.tell(Signal::Changed);
         Ok(())
@@ -466,8 +603,21 @@ mod tests {
     }
 
     fn app_with_voice(folder: &Path) -> (Arc<App>, UnboundedReceiver<Signal>, Receiver<Order>) {
+        let (app, told, lines, _) = app_with_threads(folder);
+        (app, told, lines)
+    }
+
+    fn app_with_threads(
+        folder: &Path,
+    ) -> (
+        Arc<App>,
+        UnboundedReceiver<Signal>,
+        Receiver<Order>,
+        Receiver<Request>,
+    ) {
         let (signals, told) = unbounded();
         let (voice, lines) = channel();
+        let (translator, requests) = channel();
         let inner = Inner {
             session: Session::open(&folder.join("profiles.json")).unwrap(),
             window: None,
@@ -478,8 +628,8 @@ mod tests {
             history: Default::default(),
             display: Default::default(),
         };
-        let app = App::new(inner, signals, voice, folder.join("app.log"));
-        (Arc::new(app), told, lines)
+        let app = App::new(inner, signals, voice, translator, folder.join("app.log"));
+        (Arc::new(app), told, lines, requests)
     }
 
     fn drain(told: &mut UnboundedReceiver<Signal>) -> Vec<Signal> {
@@ -538,6 +688,174 @@ mod tests {
         app.set_language(Language::English).unwrap();
         app.heard(said(false));
         assert_eq!(drain(), [Order::Silence], "English is not read");
+    }
+
+    #[test]
+    fn a_shown_english_line_is_translated_and_the_translation_is_read() {
+        let folder = folder("translated");
+        let (mut app, mut told, orders, requests) = app_with_threads(&folder);
+        let said = |done, text: &str| News::Subtitle {
+            entry: Box::new(sample(|e| {
+                e.done = done;
+                e.text = text.into();
+                e.shown_text = "The old bridge".into();
+            })),
+            done,
+        };
+        let asked = || {
+            requests
+                .try_iter()
+                .filter_map(|request| match request {
+                    Request::Line { text, style, .. } => Some(format!("{style}:{text}")),
+                    Request::Forget => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let read = || {
+            orders
+                .try_iter()
+                .filter_map(|order| match order {
+                    Order::Say(line) => Some(line),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        app.heard(said(false, "The old bridge"));
+        assert!(asked().is_empty(), "translating is asked for");
+
+        let mut overlay = app.state().overlay;
+        overlay.translated = true;
+        app.set_style("epic").unwrap();
+        app.set_overlay(overlay).unwrap();
+        // The line on screen is translated at once.
+        assert_eq!(asked(), ["epic:The old bridge"]);
+        app.set_speech(Speech {
+            on: true,
+            ..Speech::default()
+        })
+        .unwrap();
+        app.heard(said(false, "The old bridge"));
+        assert_eq!(asked(), ["epic:The old bridge"]);
+        assert!(read().is_empty(), "English is not read");
+
+        drain(&mut told);
+        let key = sample(|_| {}).key;
+        app.translated(&key, "The old bridge", Some("Cây cầu cũ".into()));
+        assert_eq!(drain(&mut told), [Signal::Subtitle]);
+        assert_eq!(read(), ["Cây cầu cũ"]);
+        assert_eq!(app.history()[0].translation.as_deref(), Some("Cây cầu cũ"));
+
+        // The same text when it leaves is not asked again; a corrected one is, and is not
+        // read a second time.
+        app.heard(said(true, "The old bridge"));
+        assert!(asked().is_empty());
+        app.heard(said(true, "The old bridge."));
+        assert_eq!(asked(), ["epic:The old bridge."]);
+        app.translated(&key, "The old bridge.", Some("Cây cầu cũ.".into()));
+        assert!(read().is_empty());
+    }
+
+    #[test]
+    fn a_line_that_could_not_be_translated_keeps_its_original_and_is_not_read() {
+        let folder = folder("untranslated");
+        let (mut app, _told, orders, _requests) = app_with_threads(&folder);
+        let mut overlay = app.state().overlay;
+        overlay.translated = true;
+        app.set_overlay(overlay).unwrap();
+        app.set_speech(Speech {
+            on: true,
+            ..Speech::default()
+        })
+        .unwrap();
+        app.heard(News::Subtitle {
+            entry: Box::new(sample(|e| e.done = false)),
+            done: false,
+        });
+        let entry = sample(|_| {});
+        app.translated(&entry.key, &entry.text, None);
+        assert_eq!(app.history()[0].translation.as_ref(), Some(&entry.text));
+        assert!(!orders
+            .try_iter()
+            .any(|order| matches!(order, Order::Say(_))));
+    }
+
+    #[test]
+    fn the_result_file_has_the_translation_of_each_line() {
+        let folder = folder("logged");
+        let (mut app, _told, _orders, _requests) = app_with_threads(&folder);
+        let mut overlay = app.state().overlay;
+        overlay.translated = true;
+        app.set_overlay(overlay).unwrap();
+        let said = |done| News::Subtitle {
+            entry: Box::new(sample(|e| e.done = done)),
+            done,
+        };
+        app.heard(said(false));
+        app.heard(said(true));
+        let entry = sample(|_| {});
+        app.translated(&entry.key, &entry.text, Some("Cây cầu cũ".into()));
+        app.finish();
+        let written = fs::read_to_string(folder.join("result.txt")).unwrap();
+        assert!(
+            written.contains("both.\n           Cây cầu cũ\n"),
+            "{written}"
+        );
+    }
+
+    #[test]
+    fn names_are_kept_at_once_and_learned_from_what_is_recorded() {
+        let folder = folder("names");
+        let (mut app, mut told, _orders, requests) = app_with_threads(&folder);
+        let mut overlay = app.state().overlay;
+        overlay.translated = true;
+        app.set_overlay(overlay).unwrap();
+        let said = |done, text: &str| News::Subtitle {
+            entry: Box::new(sample(|e| {
+                e.done = done;
+                e.text = text.into();
+                e.shown_text = "I saw Aldrcn.".into();
+            })),
+            done,
+        };
+        let kept = || {
+            requests
+                .try_iter()
+                .filter_map(|request| match request {
+                    Request::Line { names, .. } => Some(names),
+                    Request::Forget => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        app.heard(said(false, "I saw Aldrcn."));
+        assert_eq!(kept(), [["Aldrcn"]]);
+        assert!(app.state().names.known.is_empty(), "not yet recorded");
+        drain(&mut told);
+        // Put right when it left: the misreading is not kept.
+        app.heard(said(true, "I saw Aldren."));
+        assert_eq!(app.state().names.known, ["Aldren"]);
+        assert_eq!(kept(), [["Aldren"]]);
+        assert!(drain(&mut told).contains(&Signal::Changed));
+
+        let mut names = app.state().names;
+        names.block("Aldren");
+        app.set_names(names).unwrap();
+        app.heard(said(true, "I saw Aldren."));
+        assert!(app.state().names.known.is_empty());
+        assert_eq!(kept(), [Vec::<String>::new()]);
+    }
+
+    #[test]
+    fn the_games_volume_to_put_back_is_noted_in_the_one_settings_file() {
+        let folder = folder("noted");
+        let (app, _told, _orders, _requests) = app_with_threads(&folder);
+        let mut noted = Noted(app.clone());
+        let kept = lumina_duck::Value::from("as it was");
+        noted.write(Some(kept.clone())).unwrap();
+        assert_eq!(noted.read(), Some(kept));
+        let file = fs::read_to_string(folder.join("profiles.json")).unwrap();
+        assert!(file.contains("as it was"), "{file}");
+        noted.write(None).unwrap();
+        assert_eq!(noted.read(), None);
     }
 
     #[test]

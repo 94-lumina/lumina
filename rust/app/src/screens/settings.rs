@@ -8,11 +8,15 @@ use iced::{
 };
 use lumina_core::{
     language::Language,
+    names::Names,
     profiles::{Align, Overlay, Speech},
 };
 use lumina_speech::usual_speed;
 
-use super::{back, control, read_aloud};
+use super::{
+    areas::{asked, profiles},
+    back, control, read_aloud,
+};
 use crate::{
     style,
     view::{Message, View},
@@ -28,19 +32,77 @@ pub fn view(view: &View) -> Element<'_, Message> {
         row![back(), text("Cài đặt").size(16)]
             .spacing(8)
             .align_y(Center),
+        group("Theo game"),
+        of_the_game(view),
+        group("Chung"),
         section("Phụ đề của game", languages(view.state.language)),
-        section("Hiện trên game", over_game(view.state.overlay)),
+        section(
+            "Hiện trên game",
+            over_game(view.state.overlay, view.state.language),
+        ),
     ]
     .spacing(16)
     .padding(10);
-    if view.state.language == Language::Vietnamese {
+    if view.state.reads_aloud() {
         let shown = view.sliding.as_ref().unwrap_or(&view.state.speech);
         all = all.push(section("Đọc thành tiếng", reading_aloud(shown)));
     }
     let note = text(THREADS_NOTE).size(style::SMALL).color(style::MUTED);
     let cpu = column![threads(view.state.threads), note].spacing(8);
     all = all.push(section("CPU khi đọc", cpu.into()));
-    scrollable(all).width(Fill).height(Fill).into()
+    asked(view, scrollable(all).width(Fill).height(Fill).into())
+}
+
+/// A heading over the settings that belong together.
+fn group<'a>(name: &'a str) -> Element<'a, Message> {
+    let line = container(iced::widget::space())
+        .width(Fill)
+        .height(1)
+        .style(style::divider);
+    row![text(name).size(16), line]
+        .spacing(8)
+        .align_y(Center)
+        .into()
+}
+
+/// What each profile has its own of.
+fn of_the_game(view: &View) -> Element<'_, Message> {
+    let mut all = column![profiles(view)].spacing(8);
+    // Only English is translated.
+    if view.state.language != Language::English {
+        return all.into();
+    }
+    let names = &view.state.names;
+    let keep = checkbox(names.keep)
+        .label("Từ không dịch")
+        .on_toggle(move |keep| {
+            Message::Names(Names {
+                keep,
+                ..names.clone()
+            })
+        });
+    let list = format!("Danh sách ({})", names.known.len());
+    all = all.push(translation(&view.state.style)).push(beside(
+        keep.into(),
+        list,
+        Message::ShowNames,
+    ));
+    all.into()
+}
+
+/// A switch, and the button that opens its list.
+fn beside<'a>(
+    switch: Element<'a, Message>,
+    label: String,
+    message: Message,
+) -> Element<'a, Message> {
+    row![
+        container(switch).width(Fill),
+        control(text(label), Some(message))
+    ]
+    .spacing(8)
+    .align_y(Center)
+    .into()
 }
 
 fn section<'a>(name: &'a str, content: Element<'a, Message>) -> Element<'a, Message> {
@@ -76,7 +138,7 @@ fn threads<'a>(chosen: usize) -> Element<'a, Message> {
 }
 
 /// What the subtitle over the game shows, and how it is aligned.
-fn over_game<'a>(chosen: Overlay) -> Element<'a, Message> {
+fn over_game<'a>(chosen: Overlay, language: Language) -> Element<'a, Message> {
     let tick = |ticked: bool, label: &'a str, change: fn(Overlay, bool) -> Overlay| {
         checkbox(ticked)
             .label(label)
@@ -87,8 +149,17 @@ fn over_game<'a>(chosen: Overlay) -> Element<'a, Message> {
             text,
             ..was
         }),
-        // Translating is not built yet.
-        checkbox(false).label("Sub dịch"),
+        // Only English is translated; ticked, it translates.
+        checkbox(chosen.translated)
+            .label("Sub dịch")
+            .on_toggle_maybe(
+                (language == Language::English).then_some(move |translated| {
+                    Message::Overlay(Overlay {
+                        translated,
+                        ..chosen
+                    })
+                })
+            ),
         tick(chosen.first_read, "Đọc đầu", |was, first_read| {
             Overlay { first_read, ..was }
         }),
@@ -114,6 +185,49 @@ fn over_game<'a>(chosen: Overlay) -> Element<'a, Message> {
     ]
     .spacing(8);
     column![aligns, boxes].spacing(8).into()
+}
+
+/// A speaking style as the list names it: the model's name, and who calls whom what.
+#[derive(Clone, Copy, PartialEq)]
+struct Style {
+    name: &'static str,
+    label: &'static str,
+}
+
+impl std::fmt::Display for Style {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str(self.label)
+    }
+}
+
+/// In the order of `lumina_translate::STYLES`.
+const STYLE_LABELS: [&str; 7] = [
+    "Trung tính · tôi / bạn",
+    "Bạn bè · mình / cậu",
+    "Trang trọng · tôi / quý vị",
+    "Suồng sã · tao / mày",
+    "Cổ trang, kỳ ảo · ta / ngươi",
+    "Nam lớn tuổi hơn · anh / em",
+    "Người trẻ nói với nam lớn tuổi · em / anh",
+];
+
+fn translation<'a>(chosen: &str) -> Element<'a, Message> {
+    let styles: Vec<Style> = lumina_translate::STYLES
+        .into_iter()
+        .zip(STYLE_LABELS)
+        .map(|(name, label)| Style { name, label })
+        .collect();
+    let named = styles.iter().find(|style| style.name == chosen).copied();
+    let style = pick_list(styles, named, |style: Style| {
+        Message::Style(style.name.into())
+    })
+    .width(Fill)
+    .padding(style::CONTROL)
+    .style(style::picker);
+    row![text("Xưng hô").width(NAME_WIDTH), style]
+        .spacing(8)
+        .align_y(Center)
+        .into()
 }
 
 /// A voice as the list names it.
@@ -215,5 +329,45 @@ fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
             .align_y(Center),
         )
         .push(row![named("Âm lượng"), volume].spacing(8).align_y(Center));
+    let skip = checkbox(chosen.skip_fillers)
+        .label("Bỏ từ đệm")
+        .on_toggle(move |skip_fillers| {
+            Message::Speech(Speech {
+                skip_fillers,
+                ..chosen.clone()
+            })
+        });
+    let edit = "Sửa danh sách".to_string();
+    all = all.push(beside(skip.into(), edit, Message::ShowFillers));
+
+    let lower = checkbox(chosen.duck)
+        .label("Giảm âm game khi đọc")
+        .on_toggle(move |duck| {
+            Message::Speech(Speech {
+                duck,
+                ..chosen.clone()
+            })
+        });
+    all = all.push(lower);
+    if chosen.duck {
+        let level = slider(0.1..=0.8, chosen.duck_level, move |duck_level| {
+            Message::SlidingSpeech(Speech {
+                duck_level,
+                ..chosen.clone()
+            })
+        })
+        .step(0.05_f32)
+        .on_release(Message::SlidSpeech);
+        let shown = format!("{:.0}%", chosen.duck_level * 100.0);
+        all = all.push(
+            row![
+                text("Âm game còn"),
+                mouse_area(level).on_exit(Message::SlidSpeech),
+                text(shown).width(40),
+            ]
+            .spacing(8)
+            .align_y(Center),
+        );
+    }
     all.into()
 }

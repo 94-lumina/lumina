@@ -1,0 +1,12 @@
+[package]
+name = "lumina-onnx"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# A release candidate: pinned, as the voice was compared with this one.
+ort = "=2.0.0-rc.15"
+
+[lints]
+workspace = true

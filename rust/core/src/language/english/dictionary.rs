@@ -72,7 +72,7 @@ mod tests {
         // No vowel: an abbreviation.
         assert!(!spells_better("members rcmp", "members romp"));
         // A capital: a name.
-        assert!(!spells_better("ask Ranni now", "ask Rani now"));
+        assert!(!spells_better("ask Tobbin now", "ask Tobin now"));
         // Digits and marks inside a word.
         assert!(!spells_better("room b4t", "room bat"));
         assert!(!spells_better("go o'er", "go over"));

@@ -21,6 +21,8 @@ pub struct Entry {
     /// The recorded text if it has left, else the shown one.
     pub text: String,
     pub shown_text: String,
+    /// In Vietnamese, if it was translated; empty when it holds nothing said.
+    pub translation: Option<String>,
     pub done: bool,
     pub confirm_seconds: f64,
     pub first_read_seconds: f64,
@@ -59,6 +61,7 @@ pub fn entry(area: usize, base: f64, record: &Record) -> Entry {
         position: base + record.position(),
         text: text.clone(),
         shown_text: record.shown_text.clone(),
+        translation: None,
         done: record.final_text.is_some(),
         confirm_seconds: record.confirm_seconds(),
         first_read_seconds: record.first_read_seconds(),

@@ -1,6 +1,7 @@
 """Download the models into models/; they are not kept in the repository.
 
-The reading models are attached to a release here, the voice is taken from its owners' packages.
+The reading models are attached to a release here, the voice is taken from its owners' packages
+and the translation model from the release of its own repository.
 
 Usage: python fetch_models.py [--replace]
 
@@ -19,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / "models"
 VOICE = MODELS / "speech"
+TRANSLATED = MODELS / "translation"
 RELEASE = "https://github.com/94-lumina/lumina/releases/download/models-v2"
 SHA256 = {
     "ch_PP-OCRv5_det_mobile.onnx": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
@@ -83,6 +85,49 @@ PACKAGES = {
                 "sea_g2p.bin",
                 "707c1d8952c41ac6e1d89d2d246a4cf4de8cf7649d74aecb1493c52a5168a498",
                 without_other_languages,
+            ),
+        },
+    ),
+}
+# The translation model is its own project's release.
+TRANSLATION = {
+    "https://github.com/94-lumina/lumina-en2vi/releases/download/v0.1.2/model.onnx.zip": (
+        "0c24a7bad9ce3dca1afe4aeff6ee03dcc5154f45c8bd06b6add3a888b4f2c19f",
+        {
+            "encoder_model.onnx": (
+                "encoder_model.onnx",
+                "690d5c48417c328163adad4e98ad363e8d2be33bd2301c50c2c61a11fda5d621",
+                None,
+            ),
+            "decoder_model_merged.onnx": (
+                "decoder_model_merged.onnx",
+                "adb685de8074d97cc332f93469425b2d8db8ddae2c0053cc2bdd44f1837e05a2",
+                None,
+            ),
+            "spm.model": (
+                "spm.model",
+                "b77fdb15cd7ab061ab957e3ce41ea2a58b7136efe7c0d65194c5f7464920be2b",
+                None,
+            ),
+            "config.json": (
+                "config.json",
+                "6cb07c598f29b6e24b8116956fb34fd3dac5b16e44d30e44648ff44e221d0ac9",
+                None,
+            ),
+            "cases.json": (
+                "cases.json",
+                "2e493f2a1b8b82b01dbdc1bd4e624e8ac01e2dc4b10924a84b40edb85779b16d",
+                None,
+            ),
+            "LICENSE": (
+                "LICENSE",
+                "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+                None,
+            ),
+            "NOTICE": (
+                "NOTICE",
+                "073eefda5cfcefac4c18f51dc1c2fa3b043e1aa1f1369103ba811f91b34df5dc",
+                None,
             ),
         },
     ),
@@ -162,6 +207,7 @@ def main(argv=None):
     replace = parser.parse_args(argv).replace
     fetch(MODELS, replace=replace)
     fetch_packages(VOICE, replace=replace)
+    fetch_packages(TRANSLATED, TRANSLATION, replace=replace)
     fetch(VOICE / "onnxruntime", ONNXRUNTIME, ONNXRUNTIME_SHA256, replace=replace)
 
 

@@ -8,7 +8,6 @@ use iced::{
     },
     Center, Element, Fill,
 };
-use lumina_core::language::Language;
 
 use super::{control, fit::fit, icon, read_aloud, DOWN, GEAR, PAUSE, PLAY};
 use crate::{
@@ -16,7 +15,7 @@ use crate::{
     model::Listed,
     style,
     view::{
-        format::{clock_time, hint, measurements, on_screen, summary},
+        format::{clock_time, hint, measurements, on_screen, summary, translation},
         Message, View,
     },
 };
@@ -49,7 +48,7 @@ pub fn view(view: &View) -> Element<'_, Message> {
             all = all.push(control(REOPEN, Some(Message::Reopen)));
         }
     }
-    if view.state.language == Language::Vietnamese {
+    if view.state.reads_aloud() {
         all = all.push(read_aloud(&view.state.speech));
     }
     let body = all.push(subtitle(view)).push(history(view));
@@ -138,7 +137,14 @@ fn header(view: &View) -> Element<'_, Message> {
 
 /// What is on screen now, or what is waited for.
 fn subtitle(view: &View) -> Element<'_, Message> {
-    let lines = on_screen(&view.entries);
+    let translating = view.state.translating();
+    let lines: Vec<&str> = on_screen(&view.entries)
+        .flat_map(|entry| {
+            let translated = translating.then(|| translation(entry)).flatten();
+            [Some(entry.text.as_str()), translated]
+        })
+        .flatten()
+        .collect();
     let line = |content| text(content).size(22).width(Fill).center();
     let shown = if lines.is_empty() {
         column![line(hint(&view.state)).color(style::MUTED)]
@@ -182,12 +188,11 @@ fn history_row(entry: &Entry, open: bool) -> Element<'_, Message> {
                 .style(style::badge(entry.area)),
         );
     }
-    let body = column![
-        text(&entry.text),
-        text(summary(entry)).size(style::SMALL).color(style::MUTED),
-    ]
-    .spacing(2)
-    .width(Fill);
+    let body = column![text(&entry.text)]
+        .push(translation(entry).map(text))
+        .push(text(summary(entry)).size(style::SMALL).color(style::MUTED))
+        .spacing(2)
+        .width(Fill);
     let line = button(line.push(body))
         .width(Fill)
         .padding([7, 6])

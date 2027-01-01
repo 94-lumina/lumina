@@ -2,6 +2,7 @@
 
 pub mod image;
 pub mod language;
+pub mod names;
 pub mod ocr;
 pub mod profiles;
 pub mod reading;

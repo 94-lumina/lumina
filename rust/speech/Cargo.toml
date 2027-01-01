@@ -8,8 +8,7 @@ publish.workspace = true
 [dependencies]
 crc32fast = "1"
 fancy-regex = "0.22"
-# A release candidate: pinned, as the spike was compared with this one.
-ort = "=2.0.0-rc.15"
+lumina-onnx = { path = "../onnx" }
 regex = "1"
 rquickjs = { version = "0.15", features = ["loader", "parallel"] }
 sea-g2p-rs = { git = "https://github.com/pnnbao97/sea-g2p", tag = "v0.13.1", version = "0.13.1", default-features = false }

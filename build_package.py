@@ -28,6 +28,8 @@ LIBRARIES = ("openvino.dll", "openvino_c.dll", "openvino_intel_cpu_plugin.dll",
 # The C++ runtime OpenVINO and ONNX Runtime need, which not every computer has.
 RUNTIME = ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 LICENCE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
+# Of the translation model's release; its terms go into NOTICE.txt.
+TRANSLATION = ("encoder_model.onnx", "decoder_model_merged.onnx", "spm.model")
 
 # For crates that publish no licence file.
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software
@@ -109,6 +111,7 @@ def package_files():
           for language in LANGUAGES.values()),
         *((ROOT / "models" / "speech" / name, f"models/speech/{name}")
           for name in fetch_models.voice_files()),
+        *((ROOT / "models" / "translation" / name, f"models/translation/{name}") for name in TRANSLATION),
         *((engine / name, f"openvino/{name}") for name in LIBRARIES),
         *((system / name, name) for name in RUNTIME),
     ]
@@ -177,6 +180,9 @@ def parts():
     runtime = ROOT / "models" / "speech" / "onnxruntime"
     if not runtime.is_dir():
         sys.exit("the licence of ONNX Runtime is missing: run fetch_models.py")
+    translation = ROOT / "models" / "translation"
+    if not (translation / "NOTICE").is_file():
+        sys.exit("the notice of the translation model is missing: run fetch_models.py")
     built = crates()
     quickjs = next(Path(package["manifest_path"]).parent for package in built
                    if package["name"] == "rquickjs-sys") / "quickjs"
@@ -193,6 +199,9 @@ def parts():
         ("PP-OCRv5 models from PaddleOCR, the recognizer trained further (Apache-2.0)", [apache]),
         ("Vietnamese recognizer by dekthedev, from a PaddleOCR model, trained further (Apache-2.0)", [apache]),
         ("OpenCV, its rectangle code ported (Apache-2.0)", [apache]),
+        ("lumina-en2vi 0.1.2, the translation model (Apache-2.0), "
+         "https://github.com/94-lumina/lumina-en2vi",
+         [read(translation / "NOTICE"), read(translation / "LICENSE")]),
         ("Microsoft Visual C++ runtime, redistributed under the Visual Studio licence terms", []),
     ]
     for crate in built:

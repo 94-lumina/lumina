@@ -21,7 +21,12 @@ pub fn view(view: &View) -> Element<'_, Message> {
         let title = row![back(), text("Vùng quét").size(16),];
         all = all.push(title.spacing(8).align_y(Center));
     }
-    all = all.push(profiles(view));
+    let kept = if view.on_default() {
+        "Vẽ vùng rồi bấm ＋ để lưu"
+    } else {
+        "Tự lưu khi vẽ vùng"
+    };
+    all = all.push(profiles(view)).push(note(kept));
     let default = control("Mặc định", Some(Message::DefaultAreas));
     let buttons = if view.on_game() {
         let hint = text("Kéo trên màn hình game để vẽ vùng đang chọn.").size(style::SMALL);
@@ -33,14 +38,24 @@ pub fn view(view: &View) -> Element<'_, Message> {
         row![control("Chụp lại", Some(Message::Retake)), default]
     };
     let all = all.push(list(view)).push(buttons.spacing(8));
+    asked(view, all.into())
+}
+
+fn note<'a>(said: &'a str) -> Element<'a, Message> {
+    text(said).size(style::SMALL).color(style::MUTED).into()
+}
+
+/// The screen, with the question about deleting the profile over it while that is asked.
+pub(super) fn asked<'a>(view: &'a View, screen: Element<'a, Message>) -> Element<'a, Message> {
     if view.asking {
-        stack![all, opaque(question(view))].into()
+        stack![screen, opaque(question(view))].into()
     } else {
-        all.into()
+        screen
     }
 }
 
-fn profiles(view: &View) -> Element<'_, Message> {
+/// The profile in use, with a new one to be made or this one deleted.
+pub(super) fn profiles(view: &View) -> Element<'_, Message> {
     let chosen = view.state.profile.clone();
     let delete = (!view.on_default()).then_some(Message::AskDelete);
     let pick = row![
@@ -73,13 +88,7 @@ fn profiles(view: &View) -> Element<'_, Message> {
             .spacing(8),
         );
     }
-    let kept = if view.on_default() {
-        "Vẽ vùng rồi bấm ＋ để lưu"
-    } else {
-        "Tự lưu khi vẽ vùng"
-    };
-    all.push(text(kept).size(style::SMALL).color(style::MUTED))
-        .into()
+    all.into()
 }
 
 /// What an icon button does, shown when the pointer rests on it.
@@ -120,13 +129,14 @@ fn list(view: &View) -> Element<'_, Message> {
 
 fn question(view: &View) -> Element<'_, Message> {
     let asked = text(format!("Xóa profile \"{}\"?", view.state.profile));
+    let lost = text("Vùng, xưng hô và từ không dịch của nó sẽ mất.").size(style::SMALL);
     let answers = row![
         iced::widget::space().width(Fill),
         control("Không", Some(Message::KeepProfile)),
         control("Đồng ý", Some(Message::Delete)),
     ]
     .spacing(8);
-    let dialog = container(column![asked, answers].spacing(12))
+    let dialog = container(column![asked, lost, answers].spacing(12))
         .padding(16)
         .max_width(300)
         .style(style::panel);

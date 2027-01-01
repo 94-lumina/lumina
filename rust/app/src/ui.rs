@@ -536,7 +536,14 @@ mod tests {
         };
         let (signals, _) = unbounded();
         let (voice, _) = std::sync::mpsc::channel();
-        let app = Arc::new(App::new(inner, signals, voice, folder.join("app.log")));
+        let translator = std::sync::mpsc::channel().0;
+        let app = Arc::new(App::new(
+            inner,
+            signals,
+            voice,
+            translator,
+            folder.join("app.log"),
+        ));
         Ui::new(app, None).0
     }
 

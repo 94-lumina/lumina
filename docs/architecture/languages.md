@@ -2,7 +2,7 @@ Status: app and tools restructured 2027-01-01; both languages in use, gaps under
 
 # Languages
 
-English and Vietnamese subtitles are read; translation is a different thing and not built.
+English and Vietnamese subtitles are read; English ones can be [translated](translation.md).
 Languages are equals (principle 10 of [overview](../overview.md)): what they share is written
 once, what is one language's own is in its module. No shared code asks which language it has.
 

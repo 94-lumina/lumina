@@ -2,6 +2,7 @@
 
 use iced::widget::image::Handle;
 use lumina_core::language::Language;
+use lumina_core::names::Names;
 use lumina_core::{
     image::Bgr,
     profiles::{Areas, Overlay, Speech},
@@ -38,11 +39,27 @@ pub struct Snapshot {
     /// What the subtitle over the game shows.
     pub overlay: Overlay,
     pub speech: Speech,
+    /// How the translation speaks, for this profile.
+    pub style: String,
+    /// The names this profile's translation keeps.
+    pub names: Names,
     pub profile: String,
     pub profiles: Vec<String>,
     pub areas: Areas,
     /// The last thing that went wrong, for the user.
     pub error: Option<String>,
+}
+
+impl Snapshot {
+    /// English subtitles are translated.
+    pub fn translating(&self) -> bool {
+        self.language == Language::English && self.overlay.translated
+    }
+
+    /// There are Vietnamese lines, which the voice can read.
+    pub fn reads_aloud(&self) -> bool {
+        self.language == Language::Vietnamese || self.translating()
+    }
 }
 
 /// The watched window's picture, for drawing areas on.

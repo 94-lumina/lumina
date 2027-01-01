@@ -53,6 +53,12 @@ impl Files {
         }
     }
 
+    /// The folder of the translation model, which is loaded only when a line is to be
+    /// translated.
+    pub fn translation(&self) -> PathBuf {
+        self.models.join("translation")
+    }
+
     /// The folder of the voice's files, which are loaded only when a line is to be read.
     pub fn voice(&self) -> PathBuf {
         self.models.join("speech")

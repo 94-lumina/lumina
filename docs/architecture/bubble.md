@@ -17,8 +17,6 @@ interface to work with: history, areas, profiles, pause.
 
 - A key opens the popup too (added later): in many scenes the game takes the pointer away.
 
-**Not now:** the translated subtitle overlay.
-
 ## Approaches
 
 Staying over the game only:
