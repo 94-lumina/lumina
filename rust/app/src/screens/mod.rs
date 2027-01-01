@@ -2,15 +2,19 @@
 
 mod areas;
 mod canvas;
+mod fit;
 mod reader;
+mod settings;
 
 #[cfg(test)]
 mod tests;
 
 use iced::{
-    widget::{button, column, container, row, space, text},
-    Element, Fill,
+    mouse,
+    widget::{button, checkbox, column, container, mouse_area, row, text},
+    Center, Element, Fill,
 };
+use lumina_core::profiles::Speech;
 
 use crate::{
     style,
@@ -24,6 +28,12 @@ const PAUSE: &str = "\u{E769}";
 const NEW: &str = "\u{E710}";
 const DELETE: &str = "\u{E74D}";
 const BACK: &str = "\u{E72B}";
+const GEAR: &str = "\u{E713}";
+const DOWN: &str = "\u{E70D}";
+/// What the popup is taken hold of by, in place of a title bar.
+const TITLE: &str = "Lumina";
+#[cfg(test)]
+const HANDLE: &str = TITLE;
 #[cfg(test)]
 const PICTURE: &str = canvas::PICTURE;
 #[cfg(test)]
@@ -48,19 +58,46 @@ pub fn view(view: &View) -> Element<'_, Message> {
         );
     }
     if view.popup {
-        let bar = row![
-            space().width(Fill),
-            control("Mở cửa sổ", Some(Message::OpenMain)),
-            control("Thoát", Some(Message::Quit)),
-        ]
-        .spacing(8);
+        let title = text(TITLE).color(style::MUTED);
+        let handle = mouse_area(container(title).width(Fill))
+            .on_press(Message::Drag)
+            .interaction(mouse::Interaction::Grab);
+        let mut bar = row![handle].spacing(8).align_y(Center);
+        // Drawing on the game the popup is small, and "Xong" is its way out.
+        if !view.on_game() {
+            bar = bar
+                .push(control("Mở cửa sổ", Some(Message::OpenMain)))
+                .push(control("Thoát", Some(Message::Quit)));
+        }
         all = all.push(container(bar).padding([8, 10]));
     }
     all.push(match view.screen {
         Screen::Reader => reader::view(view),
         Screen::Areas => areas::view(view),
+        Screen::Settings => settings::view(view),
     })
     .into()
+}
+
+/// The way back to the reader's screen.
+fn back<'a>() -> Element<'a, Message> {
+    let label = row![text(BACK).font(style::ICONS).size(12), "Quay lại"]
+        .spacing(6)
+        .align_y(Center);
+    control(label, Some(Message::Back))
+}
+
+/// The switch for reading subtitles aloud, on both screens that have it.
+fn read_aloud(chosen: &Speech) -> Element<'_, Message> {
+    checkbox(chosen.on)
+        .label("Đọc phụ đề thành tiếng")
+        .on_toggle(move |on| {
+            Message::Speech(Speech {
+                on,
+                ..chosen.clone()
+            })
+        })
+        .into()
 }
 
 /// A plain button; disabled without a message.

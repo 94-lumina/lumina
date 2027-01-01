@@ -6,7 +6,7 @@ use lumina_core::profiles::{Align, Overlay, Speech};
 
 use lumina_core::language::Language;
 
-use super::{view, Id, DELETE, NEW, PAUSE, PICTURE, PLAY};
+use super::{view, Id, DELETE, GEAR, HANDLE, NEW, PAUSE, PICTURE, PLAY};
 use crate::{
     entry::Entry,
     model::{Listed, Picture, Snapshot},
@@ -35,6 +35,13 @@ fn reader() -> View {
         },
         windows: vec![game()],
         ..View::default()
+    }
+}
+
+fn settings() -> View {
+    View {
+        screen: Screen::Settings,
+        ..reader()
     }
 }
 
@@ -115,32 +122,34 @@ fn a_game_run_as_administrator_offers_to_reopen_instead_of_naming_the_key() {
 }
 
 #[test]
-fn the_main_window_offers_english_or_vietnamese_subtitles() {
-    let view = reader();
+fn both_windows_lead_to_the_settings_which_hold_what_is_seldom_changed() {
+    for popup in [false, true] {
+        let mut view = reader();
+        view.popup = popup;
+        assert!(says(&clicked(&view, GEAR), &Message::ShowSettings));
+        for seldom in ["Tiếng Việt", "1 luồng", "Sub gốc", "Canh giữa"] {
+            assert!(!has(&view, seldom), "{seldom}");
+        }
+    }
+}
+
+#[test]
+fn the_settings_offer_the_language_and_the_threads() {
+    let view = settings();
     let english = Message::Language(Language::English);
     let vietnamese = Message::Language(Language::Vietnamese);
     assert!(says(&clicked(&view, "Tiếng Anh"), &english));
     assert!(says(&clicked(&view, "Tiếng Việt"), &vietnamese));
-    let mut popup = reader();
-    popup.popup = true;
-    assert!(!has(&popup, "Tiếng Việt"));
-}
-
-#[test]
-fn the_main_window_offers_one_or_two_threads() {
-    let view = reader();
     assert!(says(&clicked(&view, "1 luồng"), &Message::Threads(1)));
     assert!(says(&clicked(&view, "2 luồng"), &Message::Threads(2)));
-    let mut popup = reader();
-    popup.popup = true;
-    assert!(!has(&popup, "1 luồng"));
+    assert!(says(&clicked(&view, "Quay lại"), &Message::Back));
 }
 
 #[test]
 fn each_box_of_the_overlay_says_its_change_in_both_windows() {
     let usual = Overlay::default();
     for popup in [false, true] {
-        let mut view = reader();
+        let mut view = settings();
         view.popup = popup;
         for (label, wanted) in [
             (
@@ -196,11 +205,9 @@ fn each_box_of_the_overlay_says_its_change_in_both_windows() {
 }
 
 #[test]
-fn reading_aloud_is_offered_for_vietnamese_and_its_choices_while_on() {
+fn reading_aloud_is_switched_on_both_screens_and_only_for_vietnamese() {
     const SWITCH: &str = "Đọc phụ đề thành tiếng";
-    for popup in [false, true] {
-        let mut view = reader();
-        view.popup = popup;
+    for mut view in [reader(), settings()] {
         assert!(!has(&view, SWITCH), "English is not read");
         view.state.language = Language::Vietnamese;
         let on = Speech {
@@ -208,19 +215,38 @@ fn reading_aloud_is_offered_for_vietnamese_and_its_choices_while_on() {
             ..Speech::default()
         };
         assert!(says(&clicked(&view, SWITCH), &Message::Speech(on.clone())));
-        assert!(!has(&view, "Tốc độ") && !has(&view, "Âm lượng"));
         view.state.speech = on;
-        assert!(has(&view, "Tốc độ") && has(&view, "Âm lượng"));
         assert!(says(
             &clicked(&view, SWITCH),
             &Message::Speech(Speech::default())
         ));
+        // How it is read is chosen in the settings.
+        let chosen_there = view.screen == Screen::Settings;
+        assert_eq!(has(&view, "Tốc độ") && has(&view, "Âm lượng"), chosen_there);
     }
 }
 
 #[test]
+fn a_voice_shows_its_speed_and_goes_back_to_its_usual_one() {
+    let mut view = settings();
+    view.state.language = Language::Vietnamese;
+    view.state.speech.on = true;
+    view.state.speech.voice = "vm_duc_tri".into();
+    assert!(has(&view, "1.3x"));
+    // Nothing to go back to.
+    assert!(clicked(&view, "Mặc định 1.3x").is_empty());
+    let usual = view.state.speech.clone();
+    view.state.speech.speeds.insert("vm_duc_tri".into(), 1.6);
+    assert!(has(&view, "1.6x"));
+    assert!(says(
+        &clicked(&view, "Mặc định 1.3x"),
+        &Message::Speech(usual)
+    ));
+}
+
+#[test]
 fn the_speed_slider_says_it_moves_and_then_that_it_is_let_go() {
-    let mut view_of = reader();
+    let mut view_of = settings();
     view_of.state.language = Language::Vietnamese;
     view_of.state.speech.on = true;
     let mut screen = shown(&view_of);
@@ -236,6 +262,55 @@ fn the_speed_slider_says_it_moves_and_then_that_it_is_let_go() {
         matches!(said[..], [Message::SlidingSpeech(_), Message::SlidSpeech]),
         "{said:?}"
     );
+}
+
+#[test]
+fn a_window_with_a_long_title_is_named_whole_in_the_open_list() {
+    let mut view = reader();
+    let long = "A game with a very long title that has to be cut to one line of the field";
+    view.windows.push(Listed {
+        id: 7,
+        title: long.into(),
+        program: "other.exe".into(),
+    });
+    // The field names the watched one and opens the list.
+    assert!(says(
+        &clicked(&view, "IRON CROWN"),
+        &Message::PickWindow(true)
+    ));
+    assert!(!has(&view, long));
+    view.picking = true;
+    let mut screen = shown(&view);
+    let name = screen.find(long).unwrap().bounds();
+    // Over more than one line, within the window.
+    assert!(
+        name.height > 30.0 && name.x + name.width <= 440.0,
+        "{name:?}"
+    );
+    assert!(says(&clicked(&view, long), &Message::Watch(7)));
+    // A click beside the list closes it, and reaches nothing under it.
+    let mut screen = shown(&view);
+    screen.point_at(Point::new(220.0, 600.0));
+    screen.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    let said: Vec<Message> = screen.into_messages().collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(says(&said, &Message::PickWindow(false)), "{said:?}");
+}
+
+#[test]
+fn a_long_title_of_the_watched_window_is_cut_in_the_field() {
+    let mut view = reader();
+    let long = "A game with a very long title that has to be cut to one line of the field";
+    let watched = Listed {
+        title: long.into(),
+        ..game()
+    };
+    view.windows = vec![watched.clone()];
+    view.state.window = Some(watched);
+    assert!(!has(&view, long));
 }
 
 #[test]
@@ -408,11 +483,35 @@ fn pictures_of_the_screens() {
     let mut asking = areas();
     asking.state.profile = "Crown".into();
     asking.asking = true;
+    let mut chosen = settings();
+    chosen.state.language = Language::Vietnamese;
+    chosen.state.speech.on = true;
+    chosen.state.speech.voice = "vf_kim_thanh".into();
+    let mut long = line(|_| {});
+    let title = "IRON CROWN — Chapter Three: The Old Bridge at Night (Direct3D 12, 64-bit)";
+    long.state.window = Some(Listed {
+        title: title.into(),
+        ..game()
+    });
+    let other = Listed { id: 2, ..game() };
+    long.windows = vec![long.state.window.clone().unwrap(), other];
+    // The list opened over the screen.
+    let opened = View {
+        picking: true,
+        windows: long.windows.clone(),
+        state: long.state.clone(),
+        ..reader()
+    };
+    let mut opened_list = shown(&opened);
+    let _ = std::fs::remove_file(folder.join("list-open-tiny-skia.png"));
+    let taken = opened_list.snapshot(&style::theme()).unwrap();
+    assert!(taken.matches_image(folder.join("list-open")).unwrap());
     for (name, view_of) in [
         ("reader-open", &opened),
         ("reader-rows", &rows),
         ("popup", &popup),
         ("reader-aloud", &aloud),
+        ("settings", &chosen),
         ("areas", &named),
         ("areas-naming", &naming),
         ("areas-asking", &asking),
@@ -426,18 +525,23 @@ fn pictures_of_the_screens() {
 }
 
 #[test]
-fn a_small_window_scrolls_to_the_buttons_below_a_tall_picture() {
-    let mut view_of = areas();
-    view_of.picture = Some(Picture::sized(800, 600));
-    let mut screen =
-        Simulator::with_size(style::settings(), Size::new(360.0, 420.0), view(&view_of));
-    screen.point_at(Point::new(180.0, 300.0));
-    screen.simulate([Event::Mouse(mouse::Event::WheelScrolled {
-        delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -2000.0 },
-    })]);
-    screen.click("Chụp lại").unwrap();
-    let messages: Vec<Message> = screen.into_messages().collect();
-    assert!(says(&messages, &Message::Retake), "{messages:?}");
+fn a_picture_of_any_shape_leaves_the_whole_screen_in_sight() {
+    // A narrow window with a tall picture, and a maximized one with a wide picture.
+    for (window, picture) in [
+        (Size::new(360.0, 420.0), Picture::sized(800, 600)),
+        (Size::new(1900.0, 1000.0), Picture::sized(2560, 1440)),
+    ] {
+        let mut view_of = areas();
+        view_of.picture = Some(picture);
+        let mut screen = Simulator::with_size(style::settings(), window, view(&view_of));
+        let shown = screen.find(Id::new(PICTURE)).unwrap().bounds();
+        let button = screen.find("Chụp lại").unwrap().bounds();
+        assert!(shown.y + shown.height <= button.y, "{window:?}: {shown:?}");
+        assert!(
+            button.y + button.height <= window.height,
+            "{window:?}: {button:?}"
+        );
+    }
 }
 
 /// The patch of `rust/vendor`: without it, old text stays on screen around new text.
@@ -463,4 +567,162 @@ fn centred_text_is_known_to_reach_left_of_and_above_its_anchor() {
             Size::new(100.0, 20.0)
         ))
     );
+}
+
+/// The patch of `rust/vendor`: a movement of a drag repaints thin bars, and without it each of
+/// them costs a drawing of the whole picture.
+#[test]
+fn repainting_a_bar_of_a_picture_costs_little_and_draws_the_same() {
+    use iced::advanced::{image::Renderer as _, renderer::Renderer as _};
+    use iced::{Color, Font, Pixels, Rectangle, Size};
+    use iced_graphics::Viewport;
+
+    const WIDE: u32 = 1600;
+    const HIGH: u32 = 900;
+    let rgba: Vec<u8> = (0..WIDE * HIGH)
+        .flat_map(|i| [(i % 251) as u8, (i / 997 % 241) as u8, 90, 255])
+        .collect();
+    let handle = iced::widget::image::Handle::from_rgba(WIDE, HIGH, rgba);
+    let whole = Rectangle::with_size(Size::new(1500.0, 844.0));
+    let mut renderer = iced_tiny_skia::Renderer::new(Font::DEFAULT, Pixels(14.0));
+    renderer.reset(whole);
+    renderer.draw_image((&handle).into(), whole, whole);
+    let viewport = Viewport::with_physical_size(Size::new(1500, 844), 1.0);
+    let mut mask = tiny_skia::Mask::new(1500, 844).unwrap();
+    let mut draw = |pixels: &mut tiny_skia::Pixmap, part: Rectangle| {
+        let started = std::time::Instant::now();
+        for _ in 0..5 {
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &[part],
+                Color::BLACK,
+            );
+        }
+        started.elapsed()
+    };
+    let mut full = tiny_skia::Pixmap::new(1500, 844).unwrap();
+    let all = draw(&mut full, whole);
+    let mut partly = tiny_skia::Pixmap::new(1500, 844).unwrap();
+    let bar = Rectangle::new(Point::new(100.5, 300.5), Size::new(900.0, 2.0));
+    let little = draw(&mut partly, bar);
+    // A bar is a five hundredth of the picture; the clearing of the mask is what is left.
+    assert!(little * 4 < all, "{little:?} for a bar, {all:?} for all");
+    let mut painted = 0;
+    for (i, (part, full)) in partly.pixels().iter().zip(full.pixels()).enumerate() {
+        if part.alpha() > 0 {
+            assert_eq!(part, full, "pixel {i}");
+            painted += 1;
+        }
+    }
+    assert!((1700..=2800).contains(&painted), "{painted}");
+}
+
+/// The patched drawing of a picture gives what tiny-skia's own `draw_pixmap` gives, also where
+/// the picture begins and ends within a pixel.
+#[test]
+fn a_patched_picture_is_painted_on_the_same_pixels_as_before() {
+    use iced::advanced::{image::Renderer as _, renderer::Renderer as _};
+    use iced::{Color, Font, Pixels, Rectangle, Size};
+    use iced_graphics::Viewport;
+
+    const WIDE: u32 = 128;
+    const HIGH: u32 = 72;
+    let rgba: Vec<u8> = (0..WIDE * HIGH)
+        .flat_map(|i| [(i % 251) as u8, (i % 13 * 19) as u8, 90, 255])
+        .collect();
+    let handle = iced::widget::image::Handle::from_rgba(WIDE, HIGH, rgba.clone());
+    // The renderer keeps its pictures as blue, green, red.
+    let kept: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| [b, g, r, a])
+        .collect();
+    let source = tiny_skia::PixmapRef::from_bytes(&kept, WIDE, HIGH).unwrap();
+    let screen = Rectangle::with_size(Size::new(300.0, 200.0));
+    for bounds in [
+        Rectangle::new(Point::new(20.0, 30.0), Size::new(256.0, 144.0)),
+        Rectangle::new(Point::new(19.6, 30.4), Size::new(250.7, 141.0)),
+        Rectangle::new(Point::new(10.3, 5.7), Size::new(96.4, 54.2)),
+    ] {
+        let mut renderer = iced_tiny_skia::Renderer::new(Font::DEFAULT, Pixels(14.0));
+        renderer.reset(screen);
+        renderer.draw_image((&handle).into(), bounds, screen);
+        let mut ours = tiny_skia::Pixmap::new(300, 200).unwrap();
+        let mut mask = tiny_skia::Mask::new(300, 200).unwrap();
+        let viewport = Viewport::with_physical_size(Size::new(300, 200), 1.0);
+        renderer.draw(
+            &mut ours.as_mut(),
+            &mut mask,
+            &viewport,
+            &[screen],
+            Color::BLACK,
+        );
+
+        let mut theirs = tiny_skia::Pixmap::new(300, 200).unwrap();
+        theirs.fill(tiny_skia::Color::BLACK);
+        let (across, down) = (bounds.width / WIDE as f32, bounds.height / HIGH as f32);
+        theirs.draw_pixmap(
+            (bounds.x / across) as i32,
+            (bounds.y / down) as i32,
+            source,
+            &tiny_skia::PixmapPaint {
+                quality: tiny_skia::FilterQuality::Bilinear,
+                ..Default::default()
+            },
+            tiny_skia::Transform::from_scale(across, down),
+            None,
+        );
+        let different: Vec<usize> = ours
+            .pixels()
+            .iter()
+            .zip(theirs.pixels())
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| i)
+            .collect();
+        let at = different.first().map(|i| (i % 300, i / 300));
+        assert!(
+            different.is_empty(),
+            "{bounds:?}: {} differ, first {at:?}",
+            different.len()
+        );
+    }
+}
+
+#[test]
+fn the_popup_has_no_picture_to_draw_on_only_the_choices_and_the_way_back() {
+    let view = View {
+        popup: true,
+        picture: None,
+        ..areas()
+    };
+    assert!(has(&view, "Kéo trên màn hình game để vẽ vùng đang chọn."));
+    assert!(!has(&view, "Chưa có ảnh chụp cửa sổ."));
+    assert!(!has(&view, "Chụp lại"));
+    // Small: "Xong" is the one way back, and the popup's own bar is left out.
+    for left_out in ["Quay lại", "Mở cửa sổ", "Thoát"] {
+        assert!(!has(&view, left_out), "{left_out}");
+    }
+    assert!(says(&clicked(&view, "Xong"), &Message::Back));
+    assert!(says(&clicked(&view, "Mặc định"), &Message::DefaultAreas));
+    assert!(says(&clicked(&view, "bật"), &Message::Switch(1, true)));
+}
+
+#[test]
+fn the_popup_has_a_place_to_drag_it_by_also_while_drawing() {
+    let on_reader = View {
+        popup: true,
+        ..reader()
+    };
+    let drawing = View {
+        popup: true,
+        ..areas()
+    };
+    for popup in [on_reader, drawing] {
+        assert!(says(&clicked(&popup, HANDLE), &Message::Drag));
+    }
+    assert!(!has(&reader(), HANDLE));
 }

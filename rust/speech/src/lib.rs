@@ -21,6 +21,15 @@ use ort::environment::Environment;
 /// The voices in the assets: men and women of the South and the North.
 pub const VOICES: [&str; 4] = ["vm_adam", "vf_mai_anh", "vm_duc_tri", "vf_kim_thanh"];
 
+/// The speed each voice is made at unless another is chosen: they do not talk equally fast.
+pub fn usual_speed(voice: &str) -> f32 {
+    match voice {
+        "vf_kim_thanh" => 1.4,
+        "vm_duc_tri" => 1.3,
+        _ => 1.2,
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Text in, audio out. Loading takes a while, so load it once and keep it.
@@ -62,4 +71,23 @@ impl Tts {
 
 fn voice_file(assets: &Path, voice: &str) -> PathBuf {
     assets.join(format!("{voice}.bin"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_voice_has_the_speed_the_owner_chose_for_it() {
+        let speeds = VOICES.map(|voice| (voice, usual_speed(voice)));
+        assert_eq!(
+            speeds,
+            [
+                ("vm_adam", 1.2),
+                ("vf_mai_anh", 1.2),
+                ("vm_duc_tri", 1.3),
+                ("vf_kim_thanh", 1.4)
+            ]
+        );
+    }
 }

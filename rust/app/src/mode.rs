@@ -11,7 +11,7 @@ pub enum Input {
     Clicked,
     /// The focus moved.
     Focus(Owner),
-    /// The popup was closed by itself: Esc, its close button.
+    /// The popup was closed by itself: Esc, or Windows asking it to close.
     Dismiss,
     /// The main window was asked for: tray, popup, a second start.
     Open,

@@ -363,7 +363,7 @@ fn a_slider_is_kept_once_it_is_let_go() {
     let mut view = View::new(false, &fake);
     let at = |speed| Speech {
         on: true,
-        speed,
+        speeds: [("vm_adam".to_string(), speed)].into(),
         ..Speech::default()
     };
     let moved = [
@@ -382,4 +382,74 @@ fn a_slider_is_kept_once_it_is_let_go() {
     assert_eq!(fake.calls, ["speech true vm_adam"]);
     assert_eq!(view.state.speech, at(1.2));
     assert_eq!(view.sliding, None);
+}
+
+#[test]
+fn the_settings_open_and_are_left() {
+    let mut fake = Fake::new();
+    let mut view = View::new(true, &fake);
+    run(&mut view, &mut fake, [Message::ShowSettings]);
+    assert_eq!(view.screen, Screen::Settings);
+    run(&mut view, &mut fake, [Message::Back]);
+    assert_eq!(view.screen, Screen::Reader);
+}
+
+#[test]
+fn the_popup_draws_the_areas_on_the_game_and_takes_no_picture() {
+    let mut fake = Fake::new();
+    let mut popup = View::new(true, &fake);
+    assert!(!popup.on_game());
+    popup.update(Message::ShowAreas, &mut fake);
+    assert!(popup.on_game() && popup.picture.is_none());
+    // Esc ends the drawing; only after that does it close the popup.
+    assert_eq!(popup.update(Message::Escape, &mut fake), None);
+    assert_eq!(popup.screen, Screen::Reader);
+    assert_eq!(
+        popup.update(Message::Escape, &mut fake),
+        Some(Effect::Dismiss)
+    );
+    // The main window has no game behind it: it draws on a picture as before.
+    let mut main = View::new(false, &fake);
+    main.update(Message::ShowAreas, &mut fake);
+    assert!(!main.on_game() && main.picture.is_some());
+}
+
+#[test]
+fn the_popup_has_no_title_bar_and_is_dragged_by_its_header() {
+    let mut fake = Fake::new();
+    let mut popup = View::new(true, &fake);
+    assert_eq!(popup.update(Message::Drag, &mut fake), Some(Effect::Drag));
+    let mut main = View::new(false, &fake);
+    assert_eq!(main.update(Message::Drag, &mut fake), None);
+}
+
+#[test]
+fn the_list_of_windows_opens_and_closes() {
+    let mut fake = Fake::new();
+    let mut view = View::new(true, &fake);
+    view.windows.clear();
+    view.update(Message::PickWindow(true), &mut fake);
+    // Listed anew as it opens.
+    assert!(view.picking && !view.windows.is_empty());
+    view.update(Message::PickWindow(false), &mut fake);
+    assert!(!view.picking);
+    for closes in [
+        Message::Watch(1),
+        Message::ShowAreas,
+        Message::ShowSettings,
+        Message::Back,
+    ] {
+        view.update(Message::PickWindow(true), &mut fake);
+        view.update(closes.clone(), &mut fake);
+        assert!(!view.picking, "{closes:?}");
+        view.update(Message::Back, &mut fake);
+    }
+    // Esc closes the list first, and the popup only after that.
+    view.update(Message::PickWindow(true), &mut fake);
+    assert_eq!(view.update(Message::Escape, &mut fake), None);
+    assert!(!view.picking);
+    assert_eq!(
+        view.update(Message::Escape, &mut fake),
+        Some(Effect::Dismiss)
+    );
 }

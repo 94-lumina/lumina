@@ -1,5 +1,7 @@
 //! The layered windows, the bubble, the subtitle, its button and the clear window under them,
-//! on a thread of their own, following the window they lie over. They are never owned by it: nothing of the other program is touched.
+//! on a thread of their own, following the window they lie over. While the areas are drawn the
+//! clear window takes the drag and thin windows show the borders. They are never owned by the
+//! other program: nothing of it is touched.
 
 use std::{
     cell::RefCell,
@@ -33,25 +35,27 @@ use windows::{
                 TRACKMOUSEEVENT, VIRTUAL_KEY, VK_F8,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
                 GetForegroundWindow, GetMessagePos, GetMessageW, GetWindowLongPtrW, GetWindowRect,
                 GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer,
-                LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
-                SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-                TranslateMessage, UpdateLayeredWindow, EVENT_OBJECT_LOCATIONCHANGE,
-                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-                GWL_EXSTYLE, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_SIZEALL, LWA_ALPHA,
-                MA_NOACTIVATE, MSG, OBJID_WINDOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-                SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, ULW_ALPHA, WINDOW_EX_STYLE,
-                WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
-                WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW, SetCursor,
+                SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
+                SetWindowPos, ShowWindow, TranslateMessage, UpdateLayeredWindow,
+                EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+                EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, HWND_TOPMOST, IDC_ARROW, IDC_CROSS,
+                IDC_HAND, IDC_SIZEALL, LWA_ALPHA, MA_NOACTIVATE, MSG, OBJID_WINDOW, SWP_NOACTIVATE,
+                SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, ULW_ALPHA,
+                WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLOSE, WM_DESTROY,
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_RBUTTONUP,
+                WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
 };
 
 use crate::{
+    drawing::{self, Drawing, LINES},
     fade::{Layer, Shot, Times},
     geometry::{self, Owner, Place, Rect},
     picture::{pixels, Status},
@@ -80,6 +84,10 @@ const SET_BUBBLE: u32 = WM_APP + 3;
 /// The pointer left a window that asked to be told. Named here: the crate keeps it among
 /// the common controls.
 const WM_MOUSELEAVE: u32 = 0x02A3;
+/// Posted to the bubble when the areas start or stop being drawn, or change.
+const SHOW_DRAWING: u32 = WM_APP + 4;
+/// How solid the clear window is while the areas are drawn: the game dims behind the borders.
+const DIMMED: u8 = 80;
 const FADE_TIMER: usize = 3;
 /// What fades is redrawn this often (milliseconds).
 const FADE_EVERY: u32 = 15;
@@ -118,6 +126,12 @@ pub enum Event {
     ClickedOutside,
     /// The subtitle was dragged here, or put back.
     SubtitleMoved(Option<Anchor>),
+    /// A drag on the game while the areas are drawn: two points of the window of `size`.
+    AreaDragged {
+        from: (i32, i32),
+        to: (i32, i32),
+        size: (i32, i32),
+    },
 }
 
 /// A held button: the window it went down on, where, and that window's corner then.
@@ -128,6 +142,9 @@ struct Press {
     corner: (i32, i32),
     dragging: bool,
 }
+
+/// The size, colour and dashes of the strip a line's window holds.
+type Strip = ((i32, i32), [u8; 3], Option<(i32, i32)>);
 
 #[derive(Clone)]
 struct State {
@@ -155,6 +172,14 @@ struct State {
     /// The popup's window while it is open, else null. The subtitle may then be dragged.
     popup: HWND,
     backdrop: HWND,
+    /// The areas are being drawn.
+    drawing: Option<Drawing>,
+    asked_drawing: Arc<Mutex<Option<Drawing>>>,
+    /// The ends of the drag under way, as points of the window.
+    drag: Option<((i32, i32), (i32, i32))>,
+    /// A window for each side of a border, and what each holds.
+    lines: [HWND; LINES],
+    lines_drawn: [Option<Strip>; LINES],
     subtitle_layer: Layer,
     reset_layer: Layer,
     /// The subtitle was last shown as a frame.
@@ -277,6 +302,7 @@ pub struct OverGame {
     reset: isize,
     backdrop: isize,
     asked: Arc<Mutex<Subtitle>>,
+    asked_drawing: Arc<Mutex<Option<Drawing>>>,
     target: isize,
     thread: Option<JoinHandle<()>>,
 }
@@ -294,7 +320,10 @@ impl OverGame {
         let (made, window) = mpsc::channel();
         let asked = Arc::new(Mutex::new(Subtitle::default()));
         let orders = asked.clone();
-        let thread = thread::spawn(move || run(target, place, Rc::new(report), orders, &made));
+        let asked_drawing = Arc::new(Mutex::new(None));
+        let drawings = asked_drawing.clone();
+        let thread =
+            thread::spawn(move || run(target, place, Rc::new(report), (orders, drawings), &made));
         let [window, subtitle, reset, backdrop] = window
             .recv()
             .map_err(|_| Error::Window("its thread ended".into()))??;
@@ -304,6 +333,7 @@ impl OverGame {
             reset,
             backdrop,
             asked,
+            asked_drawing,
             target,
             thread: Some(thread),
         })
@@ -344,6 +374,16 @@ impl OverGame {
         self.post(SET_POPUP, popup.unwrap_or(0) as usize);
     }
 
+    /// The areas to draw on the game, or `None` when done. Only while the popup is open: the
+    /// drag is then told, a click no longer closes it and the subtitle is put away.
+    pub fn set_drawing(&self, drawing: Option<Drawing>) {
+        *self
+            .asked_drawing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = drawing;
+        self.post(SHOW_DRAWING, 0);
+    }
+
     fn post(&self, message: u32, number: usize) {
         // SAFETY: the message carries a number only. A bubble already closed is left.
         let _ = unsafe {
@@ -369,38 +409,60 @@ impl OverGame {
             return;
         };
         let size = (rect.right - rect.left, rect.bottom - rect.top);
-        if let Some((left, top)) = self.popup_corner(size) {
-            // SAFETY: any value is accepted. A popup that cannot be moved stays put.
-            let _ = unsafe {
-                SetWindowPos(
-                    popup,
-                    Some(HWND_TOPMOST),
-                    left,
-                    top,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOACTIVATE,
-                )
-            };
+        if let Some(corner) = self.popup_corner(size) {
+            move_to(popup, corner);
         }
+    }
+
+    /// Puts `popup`, a window of this program, at the top middle of the game.
+    pub fn place_above(&self, popup: isize) {
+        let popup = handle(popup);
+        let target = handle(self.target);
+        let (Some(rect), Some(frame), Some(screen)) =
+            (rect_of(popup), frame_of(target), screen_of(target))
+        else {
+            return;
+        };
+        let size = (rect.right - rect.left, rect.bottom - rect.top);
+        move_to(popup, geometry::top_corner(screen, frame, size));
     }
 
     /// The corner of a popup of `size` pixels beside the bubble, on its screen.
     pub fn popup_corner(&self, size: (i32, i32)) -> Option<(i32, i32)> {
         let bubble = rect_of(handle(self.window))?;
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: `monitor` says its size and outlives the call.
-        let found = unsafe {
-            let screen = MonitorFromWindow(handle(self.target), MONITOR_DEFAULTTONEAREST);
-            GetMonitorInfoW(screen, &mut monitor)
-        };
-        found
-            .as_bool()
-            .then(|| geometry::popup_corner(to_rect(monitor.rcWork), bubble, size))
+        let screen = screen_of(handle(self.target))?;
+        Some(geometry::popup_corner(screen, bubble, size))
     }
+}
+
+/// The part of the screen free of the taskbar on the monitor of `window`.
+fn screen_of(window: HWND) -> Option<Rect> {
+    let mut monitor = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `monitor` says its size and outlives the call.
+    let found = unsafe {
+        let screen = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(screen, &mut monitor)
+    };
+    found.as_bool().then(|| to_rect(monitor.rcWork))
+}
+
+/// Moves a window of this program over the others, as it is otherwise.
+fn move_to(window: HWND, (left, top): (i32, i32)) {
+    // SAFETY: any value is accepted. A window that cannot be moved stays put.
+    let _ = unsafe {
+        SetWindowPos(
+            window,
+            Some(HWND_TOPMOST),
+            left,
+            top,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
 }
 
 impl Drop for OverGame {
@@ -419,6 +481,7 @@ const CLASS: PCWSTR = w!("LuminaBubble");
 const SUBTITLE_CLASS: PCWSTR = w!("LuminaSubtitle");
 const RESET_CLASS: PCWSTR = w!("LuminaReset");
 const BACKDROP_CLASS: PCWSTR = w!("LuminaBackdrop");
+const LINE_CLASS: PCWSTR = w!("LuminaLine");
 
 fn create(class: PCWSTR, cursor: PCWSTR, more: WINDOW_EX_STYLE, side: i32) -> Result<HWND, Error> {
     let failed = |error: windows::core::Error| Error::Window(error.to_string());
@@ -458,7 +521,7 @@ fn run(
     target: isize,
     place: Place,
     report: Rc<dyn Fn(Event)>,
-    asked: Arc<Mutex<Subtitle>>,
+    (asked, asked_drawing): (Arc<Mutex<Subtitle>>, Arc<Mutex<Option<Drawing>>>),
     made: &mpsc::Sender<Result<[isize; 4], Error>>,
 ) {
     let windows =
@@ -471,9 +534,13 @@ fn run(
             // SAFETY: our own layered window.
             unsafe { SetLayeredWindowAttributes(backdrop, COLORREF(0), 1, LWA_ALPHA) }
                 .map_err(|error| Error::Window(error.to_string()))?;
-            Ok([bubble, subtitle, reset, backdrop])
+            let mut lines = [HWND::default(); LINES];
+            for line in &mut lines {
+                *line = create(LINE_CLASS, IDC_ARROW, WS_EX_TRANSPARENT, 1)?;
+            }
+            Ok(([bubble, subtitle, reset, backdrop], lines))
         });
-    let [window, subtitle_window, reset_window, backdrop] = match windows {
+    let ([window, subtitle_window, reset_window, backdrop], lines) = match windows {
         Ok(windows) => windows,
         Err(error) => {
             let _ = made.send(Err(error));
@@ -499,6 +566,11 @@ fn run(
         bubble_on: false,
         popup: HWND::default(),
         backdrop,
+        drawing: None,
+        asked_drawing,
+        drag: None,
+        lines,
+        lines_drawn: [None; LINES],
         subtitle_layer: Layer::default(),
         reset_layer: Layer::default(),
         framed_before: false,
@@ -543,6 +615,9 @@ fn run(
         let _ = DestroyWindow(subtitle_window);
         let _ = DestroyWindow(reset_window);
         let _ = DestroyWindow(backdrop);
+        for line in lines {
+            let _ = DestroyWindow(line);
+        }
     }
     STATE.set(None);
 }
@@ -675,6 +750,7 @@ fn follow(window: HWND) {
     let hide = || {
         [window, now.subtitle_window, now.reset_window, now.backdrop]
             .into_iter()
+            .chain(now.lines)
             .for_each(hide_window);
         change(|state| {
             state.subtitle_layer.put_away();
@@ -903,6 +979,11 @@ fn follow_subtitle(minimised: bool, exclusive: bool) {
     let frame = frame_of(now.target);
     // SAFETY: any value is accepted.
     let dpi = unsafe { GetDpiForWindow(now.target) };
+    let drawing = now.drawing.as_ref().filter(|_| draggable);
+    if let (Some(drawing), Some(frame)) = (drawing, frame) {
+        return follow_drawing(&now, drawing, frame, dpi, seen);
+    }
+    now.lines.into_iter().for_each(hide_window);
     let shot = frame.and_then(|frame| subtitle_shot(&now, frame, dpi));
     let wanted = shot.is_some();
     let top = under(now.popup);
@@ -966,6 +1047,113 @@ fn follow_subtitle(minimised: bool, exclusive: bool) {
         None => hide_window(now.backdrop),
     }
     keep_time(moving);
+}
+
+/// The borders of the areas right under the popup and the dimming clear window under them; the
+/// subtitle and its button are put away, as they would cover what is being drawn.
+fn follow_drawing(now: &State, drawing: &Drawing, frame: Rect, dpi: u32, seen: bool) {
+    [now.subtitle_window, now.reset_window]
+        .into_iter()
+        .for_each(hide_window);
+    change(|state| {
+        state.subtitle_layer.put_away();
+        state.reset_layer.put_away();
+        state.framed_before = false;
+    });
+    keep_time(false);
+    let mut after = under(now.popup);
+    let mut drawn = now.lines_drawn;
+    let lines = drawing::lines(frame, drawing, now.drag, dpi);
+    for ((window, line), drawn) in now.lines.into_iter().zip(lines).zip(&mut drawn) {
+        let Some(line) = line else {
+            hide_window(window);
+            continue;
+        };
+        let rect = line.rect;
+        let size = (rect.right - rect.left, rect.bottom - rect.top);
+        // A strip only moved keeps its picture.
+        let strip = (size, line.colour, line.dashes);
+        if *drawn != Some(strip) {
+            show(window, size, &line.pixels(), 255);
+            *drawn = Some(strip);
+        }
+        put(window, after, (rect.left, rect.top), size, seen);
+        after = window;
+    }
+    change(|state| state.lines_drawn = drawn);
+    let size = (frame.right - frame.left, frame.bottom - frame.top);
+    put(now.backdrop, after, (frame.left, frame.top), size, seen);
+}
+
+/// Starts, changes or ends the drawing of areas.
+fn set_drawing() {
+    let Some(now) = state() else {
+        return;
+    };
+    let asked = now
+        .asked_drawing
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let alpha = if asked.is_some() { DIMMED } else { 1 };
+    // SAFETY: our own layered window.
+    let _ = unsafe { SetLayeredWindowAttributes(now.backdrop, COLORREF(0), alpha, LWA_ALPHA) };
+    if asked.is_none() && now.drag.is_some() {
+        change(|state| state.drag = None);
+        // SAFETY: releasing a capture not held does nothing.
+        let _ = unsafe { ReleaseCapture() };
+    }
+    change(|state| state.drawing = asked);
+    follow(now.window);
+}
+
+/// A mouse message of the clear window while the areas are drawn: `point` is of the window
+/// it covers.
+fn draw_with(message: u32, point: (i32, i32)) {
+    let Some(now) = state() else {
+        return;
+    };
+    match message {
+        WM_LBUTTONDOWN => {
+            change(|state| state.drag = Some((point, point)));
+            // SAFETY: our own window.
+            unsafe { SetCapture(now.backdrop) };
+        }
+        WM_MOUSEMOVE => {
+            let Some((from, _)) = now.drag else {
+                return;
+            };
+            change(|state| state.drag = Some((from, point)));
+            follow(now.window);
+        }
+        WM_LBUTTONUP => {
+            let Some((from, _)) = now.drag else {
+                return;
+            };
+            change(|state| state.drag = None);
+            // SAFETY: releasing a capture not held does nothing.
+            let _ = unsafe { ReleaseCapture() };
+            let mut client = RECT::default();
+            // SAFETY: `client` outlives the call.
+            if unsafe { GetClientRect(now.backdrop, &mut client) }.is_ok() {
+                (now.report)(Event::AreaDragged {
+                    from,
+                    to: point,
+                    size: (client.right, client.bottom),
+                });
+            }
+            follow(now.window);
+        }
+        _ => {}
+    }
+}
+
+/// The two signed halves of a mouse message's place.
+fn point_of(packed: u32) -> (i32, i32) {
+    (
+        i32::from((packed & 0xFFFF) as u16 as i16),
+        i32::from((packed >> 16) as u16 as i16),
+    )
 }
 
 /// Runs the timer of fading only while something fades.
@@ -1065,11 +1253,7 @@ fn hover(hovered: bool) {
 /// Where the pointer was when the message being handled was made.
 fn message_point() -> (i32, i32) {
     // SAFETY: no arguments.
-    let packed = unsafe { GetMessagePos() };
-    (
-        i32::from((packed & 0xFFFF) as u16 as i16),
-        i32::from((packed >> 16) as u16 as i16),
-    )
+    point_of(unsafe { GetMessagePos() })
 }
 
 fn button_down(window: HWND) {
@@ -1163,6 +1347,13 @@ fn button_up(window: HWND) {
     follow(now.window);
 }
 
+/// True of the clear window while the areas are drawn on it: only with the popup open.
+fn drawn_on(window: HWND) -> bool {
+    state().is_some_and(|now| {
+        now.backdrop == window && now.drawing.is_some() && !now.popup.0.is_null()
+    })
+}
+
 unsafe extern "system" fn procedure(
     window: HWND,
     message: u32,
@@ -1172,6 +1363,19 @@ unsafe extern "system" fn procedure(
     match message {
         // A click must leave the focus where it is.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP if drawn_on(window) => {
+            draw_with(message, point_of(lparam.0 as u32));
+        }
+        WM_SETCURSOR if drawn_on(window) => {
+            // SAFETY: a cursor of the system, and it is only set.
+            unsafe {
+                if let Ok(cross) = LoadCursorW(None, IDC_CROSS) {
+                    SetCursor(Some(cross));
+                }
+            }
+            return LRESULT(1);
+        }
+        SHOW_DRAWING => set_drawing(),
         WM_LBUTTONDOWN => button_down(window),
         WM_MOUSEMOVE => pointer_moved(window),
         WM_LBUTTONUP => button_up(window),
@@ -1276,6 +1480,11 @@ mod tests {
             bubble_on: false,
             popup: HWND::default(),
             backdrop: HWND::default(),
+            drawing: None,
+            asked_drawing: Arc::default(),
+            drag: None,
+            lines: [HWND::default(); LINES],
+            lines_drawn: [None; LINES],
             subtitle_layer: Layer::default(),
             reset_layer: Layer::default(),
             framed_before: false,
@@ -1296,5 +1505,77 @@ mod tests {
         assert_eq!(presses_after(&[Some(false), None, Some(true)]), 2);
         assert!(told.borrow().iter().all(|&e| e == Event::KeyPressed));
         STATE.set(None);
+    }
+
+    /// A visible window of our own stands for the game.
+    fn target() -> HWND {
+        let window = create(RESET_CLASS, IDC_HAND, WINDOW_EX_STYLE::default(), 1).unwrap();
+        show(window, (400, 300), &[0; 400 * 300 * 4], 0);
+        // SAFETY: made just above, on this thread.
+        unsafe {
+            SetWindowPos(
+                window,
+                Some(HWND_TOPMOST),
+                100,
+                100,
+                400,
+                300,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+        }
+        .unwrap();
+        window
+    }
+
+    fn post_mouse(window: isize, message: u32, (x, y): (i32, i32)) {
+        let point = LPARAM(((y << 16) | (x & 0xFFFF)) as isize);
+        // SAFETY: the message carries numbers only.
+        unsafe { PostMessageW(Some(handle(window)), message, WPARAM(0), point) }.unwrap();
+    }
+
+    #[test]
+    fn a_drag_on_the_game_draws_an_area_while_drawing_and_is_a_click_otherwise() {
+        let game = target();
+        let (told, heard) = mpsc::channel();
+        let over = OverGame::start(game.0 as isize, Place::default(), move |event| {
+            let _ = told.send(event);
+        })
+        .unwrap();
+        let next = || loop {
+            match heard.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Focus(_) => {}
+                event => return event,
+            }
+        };
+        let clear = over.backdrop_window();
+        over.set_popup(Some(game.0 as isize));
+        over.set_drawing(Some(Drawing {
+            areas: [Some([0.1, 0.1, 0.5, 0.5]), None],
+            chosen: 0,
+            colours: [[255, 0, 0], [0, 0, 255]],
+        }));
+        // Neither button closes the popup while drawing.
+        post_mouse(clear, WM_RBUTTONUP, (10, 10));
+        post_mouse(clear, WM_LBUTTONDOWN, (40, 30));
+        post_mouse(clear, WM_MOUSEMOVE, (200, 150));
+        post_mouse(clear, WM_LBUTTONUP, (200, 150));
+        let Event::AreaDragged { from, to, size } = next() else {
+            panic!("no area was told");
+        };
+        assert_eq!((from, to), ((40, 30), (200, 150)));
+        assert!(size.0 >= 400 && size.1 >= 300, "{size:?}");
+        // A popup that has closed draws nothing, also before it is told the drawing is over.
+        over.set_popup(None);
+        post_mouse(clear, WM_LBUTTONDOWN, (40, 30));
+        post_mouse(clear, WM_LBUTTONUP, (40, 30));
+        assert_eq!(next(), Event::ClickedOutside);
+        over.set_popup(Some(game.0 as isize));
+        over.set_drawing(None);
+        post_mouse(clear, WM_LBUTTONDOWN, (40, 30));
+        post_mouse(clear, WM_LBUTTONUP, (40, 30));
+        assert_eq!(next(), Event::ClickedOutside);
+        drop(over);
+        // SAFETY: made above, on this thread.
+        unsafe { DestroyWindow(game) }.unwrap();
     }
 }

@@ -46,9 +46,19 @@ after switching off and on.
 
 ## Settings
 
-Switch, voice (`vm_adam` at first; also `vf_mai_anh`, `vm_duc_tri`, `vf_kim_thanh`), speed,
-volume; kept in `profiles.json` (`speech`), for all profiles. Both windows show them while the
-subtitle language is Vietnamese.
+Switch, voice (`vm_adam` at first), speed and volume; kept in `profiles.json` (`speech`), for
+all profiles. The switch is on the reader's screen, all of them in the settings.
+
+Each voice has **its own speed** (the voice model's `speed`), as they do not talk equally fast.
+Only a speed that differs from the usual one is kept, and a button goes back to it.
+
+| Voice | Usual speed |
+|---|---|
+| Adam `vm_adam`, Mai Anh `vf_mai_anh` | 1.2 |
+| Đức Trí `vm_duc_tri` | 1.3 |
+| Kim Thanh `vf_kim_thanh` | 1.4 |
+
+Hurrying multiplies it (above).
 
 ## Parts
 

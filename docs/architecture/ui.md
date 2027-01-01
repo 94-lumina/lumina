@@ -46,7 +46,7 @@ Way of moving (**B, chosen by the owner**):
       screens/ style.rs iced widgets
       ui.rs tray.rs     windows and bubble as `mode` says; the tray
       main.rs           start, one instance, the reader's thread
-    rust/vendor         iced_graphics with our fix
+    rust/vendor         iced_graphics and iced_tiny_skia with our fixes
 
 `view` asks the app through a trait (`Backend`); its tests give it a fake. What concerns
 windows (into the game, close the popup, quit) it returns as an effect for `ui` to carry out.
@@ -62,6 +62,10 @@ has a button that copies its text.
 - **Drawing fault:** centred or right aligned text left parts of the old text on screen.
   `iced_graphics` is kept in `rust/vendor` with the fix until iced has it; its licence goes
   into `NOTICE.txt`.
+- **Slow drag over a picture:** `iced_tiny_skia` shaded a whole picture for every repainted
+  rectangle, even a bar 2 pixels thick, and a drag repaints several at each movement; over a
+  maximized window that was about 0.1 s a frame. The copy in `rust/vendor` paints only the part
+  within the rectangle. It also fills shapes with sharp edges, which the one-piece sides need.
 - **Tray and one instance:** the `tray-icon` crate, and a named event of `lumina-overlay` that
   a second start sets.
 - **The overlay opt-out** (an exported symbol, `app/build.rs`); it costs nothing, though the
@@ -70,11 +74,45 @@ has a button that copies its text.
 - **Icons** are from the icon font of Windows, not emoji.
 - **Area borders are filled bars,** not stroked paths: the renderer repaints what changed by a
   path's bounds without its stroke width, which left ghosts of old borders.
+  Each side is one piece, dashes and all: every changed piece is repainted on its own, and
+  hundreds of dashes crossing another border made a drag crawl.
 - **History draws every row.** Laying out and drawing the full history of 500 takes some tens
   of milliseconds at most, so drawing only the rows in view was dropped until scrolling proves
   rough in use.
 - **The look is checked by pictures:** the screens render without a window (`iced_test`):
   `LUMINA_SHOTS=<folder> cargo test -p lumina-app -- --ignored`.
+
+## Screens (the owner, 2027-01-01)
+
+- **Reader:** the window to read, going into the game, the switch for reading aloud, the
+  subtitle on screen and the history. Only what is used while playing.
+- **Settings** (the gear, in both windows): the game's language, what the subtitle over the
+  game shows, voice, its speed and volume, reading threads.
+- **Areas:** in the main window the picture takes the room left, in its own shape, and
+  nothing scrolls. In the popup they are drawn on the game (below).
+- **The window to read:** the field is one line, cut with "…" to the measured width
+  (`screens/fit.rs`). Its list is our own, under the field and as wide as the app window, and
+  names each window whole over as many lines as it takes: iced's list is only as wide as its
+  field and gives each one line.
+
+## The popup has no title bar (the owner, 2027-01-01)
+
+None of the three window buttons: Esc, F8, the bubble or a click on the game close it. It is
+dragged by the "Lumina" at its top and cannot be resized by hand.
+
+## Drawing the areas on the game (the owner, 2027-01-01)
+
+On the running game, not on a picture of it: a line may go before it is boxed.
+
+- The popup becomes small, at the top middle of the game, with only the profiles, the two
+  areas, "Mặc định" and "Xong". "Xong" or Esc leaves; Esc again closes the popup.
+- The clear window dims the game and takes the drag; a click or right click there no longer
+  closes the popup. The pointer is a cross.
+- Each side of a border is a thin window of its own (`overlay/src/drawing.rs`), so a drag
+  repaints nothing. One see-through picture as large as the game was the other way. The
+  border being dragged is dashed, as on the picture.
+- The subtitle and its button are hidden meanwhile. A drag becomes an area by the same rule
+  as on the picture.
 
 ## Not known yet
 

@@ -1,43 +1,38 @@
-//! Profiles and the areas of the chosen one, drawn on a picture of the window.
+//! Profiles and the areas of the chosen one: drawn on a picture of the window, or from the
+//! popup on the game itself.
 
 use iced::{
     widget::{
-        checkbox, column, container, opaque, pick_list, radio, row, scrollable, stack, text,
-        text_input, tooltip,
+        checkbox, column, container, opaque, pick_list, radio, row, stack, text, text_input,
+        tooltip,
     },
     Center, Element, Fill,
 };
 
-use super::{canvas, control, icon, BACK, DELETE, NAME_FIELD, NEW};
+use super::{back, canvas, control, icon, DELETE, NAME_FIELD, NEW};
 use crate::{
     style,
     view::{Message, View},
 };
 
 pub fn view(view: &View) -> Element<'_, Message> {
-    let back = row![text(BACK).font(style::ICONS).size(12), "Quay lại"]
-        .spacing(6)
-        .align_y(Center);
-    let all = column![
-        row![
-            control(back, Some(Message::Back)),
-            text("Vùng quét").size(16),
-        ]
-        .spacing(8)
-        .align_y(Center),
-        profiles(view),
-        canvas::view(view.picture.as_ref(), &view.state.areas, view.chosen),
-        list(view),
-        row![
-            control("Chụp lại", Some(Message::Retake)),
-            control("Mặc định", Some(Message::DefaultAreas)),
-        ]
-        .spacing(8),
-    ]
-    .spacing(10)
-    .padding(10);
-    // A small window, or a tall picture, pushes the buttons below the edge.
-    let all = scrollable(all).width(Fill).height(Fill);
+    let mut all = column![].spacing(10).padding(10).height(Fill);
+    if !view.on_game() {
+        let title = row![back(), text("Vùng quét").size(16),];
+        all = all.push(title.spacing(8).align_y(Center));
+    }
+    all = all.push(profiles(view));
+    let default = control("Mặc định", Some(Message::DefaultAreas));
+    let buttons = if view.on_game() {
+        let hint = text("Kéo trên màn hình game để vẽ vùng đang chọn.").size(style::SMALL);
+        all = all.push(hint);
+        row![default, control("Xong", Some(Message::Back))]
+    } else {
+        let picture = view.picture.as_ref();
+        all = all.push(canvas::view(picture, &view.state.areas, view.chosen));
+        row![control("Chụp lại", Some(Message::Retake)), default]
+    };
+    let all = all.push(list(view)).push(buttons.spacing(8));
     if view.asking {
         stack![all, opaque(question(view))].into()
     } else {

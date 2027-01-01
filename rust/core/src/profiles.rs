@@ -2,6 +2,7 @@
 //!
 //! The file may have been written by the earlier Python app, so whatever it holds is kept.
 
+use std::collections::BTreeMap;
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -42,8 +43,8 @@ pub enum Align {
 pub struct Speech {
     pub on: bool,
     pub voice: String,
-    /// Of the voice itself, 0.5 to 2.
-    pub speed: f32,
+    /// Of the voice itself, 0.5 to 2, for those voices it was chosen for.
+    pub speeds: BTreeMap<String, f32>,
     /// 0 to 1.
     pub volume: f32,
 }
@@ -53,7 +54,7 @@ impl Default for Speech {
         Self {
             on: false,
             voice: "vm_adam".into(),
-            speed: 1.0,
+            speeds: BTreeMap::new(),
             volume: 1.0,
         }
     }
@@ -241,7 +242,15 @@ impl Profiles {
             voice: value("voice")
                 .and_then(Value::as_str)
                 .map_or(usual.voice, str::to_string),
-            speed: number("speed", usual.speed, 0.5, 2.0),
+            speeds: value("speeds")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter_map(|(voice, speed)| {
+                    let speed = speed.as_f64()? as f32;
+                    Some((voice.clone(), speed.clamp(0.5, 2.0)))
+                })
+                .collect(),
             volume: number("volume", usual.volume, 0.0, 1.0),
         }
     }
@@ -250,7 +259,7 @@ impl Profiles {
         let kept = json!({
             "on": speech.on,
             "voice": speech.voice,
-            "speed": speech.speed,
+            "speeds": speech.speeds,
             "volume": speech.volume,
         });
         self.file.insert("speech".into(), kept);
@@ -430,7 +439,7 @@ mod tests {
         let chosen = Speech {
             on: true,
             voice: "vf_mai_anh".into(),
-            speed: 1.25,
+            speeds: [("vf_mai_anh".to_string(), 1.25)].into(),
             volume: 0.5,
         };
         store.set_speech(&chosen).unwrap();
@@ -442,14 +451,14 @@ mod tests {
         let path = scratch("speech-bad");
         std::fs::write(
             &path,
-            r#"{"profiles": {}, "videos": {}, "speech": {"on": "yes", "voice": 3, "speed": 9, "volume": -1}}"#,
+            r#"{"profiles": {}, "videos": {}, "speech": {"on": "yes", "voice": 3, "speeds": {"vm_adam": 9, "vf_mai_anh": "fast"}, "volume": -1}}"#,
         )
         .unwrap();
         let read = open(&path).speech();
         assert_eq!(
             read,
             Speech {
-                speed: 2.0,
+                speeds: [("vm_adam".to_string(), 2.0)].into(),
                 volume: 0.0,
                 ..Speech::default()
             }

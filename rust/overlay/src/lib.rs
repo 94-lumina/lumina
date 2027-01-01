@@ -1,5 +1,6 @@
 //! What lies over another program: the bubble and the subtitle.
 
+mod drawing;
 mod elevation;
 mod fade;
 pub mod geometry;
@@ -9,6 +10,7 @@ mod screen;
 pub mod subtitle;
 mod window;
 
+pub use drawing::Drawing;
 pub use elevation::{out_of_reach, reopen_as_administrator, wait_for_end};
 pub use instance::claim;
 pub use screen::full_screen;

@@ -39,6 +39,7 @@ impl From<Event> for Signal {
             Event::KeyPressed => Self::KeyPressed,
             Event::Moved(place) => Self::Moved(place),
             Event::SubtitleMoved(place) => Self::SubtitleMoved(place),
+            Event::AreaDragged { from, to, size } => Self::AreaDragged { from, to, size },
             // As Esc does: the popup goes and the game has the focus.
             Event::ClickedOutside => Self::Input(Input::Dismiss),
         }
@@ -48,6 +49,12 @@ impl From<Event> for Signal {
 /// What other threads have to tell the interface's thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
+    /// A drag on the game while the areas are drawn: two points of the window of `size`.
+    AreaDragged {
+        from: (i32, i32),
+        to: (i32, i32),
+        size: (i32, i32),
+    },
     Input(Input),
     /// The bubble was dragged here.
     Moved(Place),

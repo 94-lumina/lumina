@@ -108,6 +108,36 @@ pub fn flat(_: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// A name in an open list; the chosen one is marked.
+pub fn choice(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (background, text_color) = match (chosen, hovered) {
+            (true, _) => (Some(ACCENT), BACKGROUND),
+            (false, true) => (Some(LINE), FOREGROUND),
+            (false, false) => (None, FOREGROUND),
+        };
+        button::Style {
+            background: background.map(Into::into),
+            text_color,
+            border: Border {
+                radius: 6.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// An open list, over the screen.
+pub fn menu(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(PANEL.into()),
+        border: border(LINE, 6.0),
+        ..container::Style::default()
+    }
+}
+
 pub fn picker(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
     pick_list::Style {
         background: PANEL.into(),

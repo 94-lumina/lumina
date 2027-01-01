@@ -23,6 +23,8 @@ iced = { version = "0.14", default-features = false, features = [
     "canvas",
     "image-without-codecs",
     "thread-pool",
+    # To measure text.
+    "advanced",
 ] }
 serde.workspace = true
 serde_json.workspace = true

@@ -39,3 +39,5 @@ The program also has [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.
 `rust/vendor/iced_graphics` is part of [iced](https://github.com/iced-rs/iced), under the MIT
 licence kept in that folder, with a fix of ours. Its `fonts/FiraSans-Regular.ttf` is under
 the SIL Open Font License 1.1, see [OFL.txt](rust/vendor/iced_graphics/fonts/OFL.txt).
+`rust/vendor/iced_tiny_skia` is the same project's renderer, under the same licence, changed to
+paint only the repainted part of a picture and to fill shapes with sharp edges.

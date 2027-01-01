@@ -50,6 +50,9 @@ pub struct Snapshot {
 pub struct Picture {
     /// Made once: the pixels are not copied again for each frame.
     pub handle: Handle,
+    /// Of the picture, for its shape.
+    pub width: u32,
+    pub height: u32,
 }
 
 impl Picture {
@@ -63,6 +66,8 @@ impl Picture {
             .collect();
         Self {
             handle: Handle::from_rgba(image.width as u32, image.height as u32, rgba),
+            width: image.width as u32,
+            height: image.height as u32,
         }
     }
 

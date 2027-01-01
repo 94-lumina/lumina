@@ -109,7 +109,7 @@ def test_the_notice_covers_the_voice():
 
 def test_the_notice_covers_the_crate_we_patched():
     named = {crate["name"] for crate in build_package.crates()}
-    assert {"iced", "iced_graphics", "tray-icon"} <= named
+    assert {"iced", "iced_graphics", "iced_tiny_skia", "tray-icon"} <= named
     assert "lumina-core" not in named
 
 

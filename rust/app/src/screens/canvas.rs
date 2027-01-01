@@ -4,7 +4,7 @@ use iced::{
     mouse,
     widget::{
         canvas::{self, Canvas, Event, Frame, Geometry},
-        container, image, stack, text,
+        container, image, responsive, stack, text,
     },
     Element, Fill, Point, Rectangle, Renderer, Size, Theme,
 };
@@ -24,19 +24,33 @@ pub fn view<'a>(
     chosen: usize,
 ) -> Element<'a, Message> {
     let Some(picture) = picture else {
-        return container(text("Chưa có ảnh chụp cửa sổ.").color(style::MUTED))
+        let note = container(text("Chưa có ảnh chụp cửa sổ.").color(style::MUTED))
             .center_x(Fill)
             .padding(40)
-            .style(style::frame)
-            .into();
+            .style(style::frame);
+        return container(note).height(Fill).into();
     };
-    // The picture sets the size: as wide as there is room, in its own shape.
-    let drawn = Canvas::new(Boxes { areas, chosen })
-        .width(Fill)
-        .height(Fill);
-    container(stack![image(picture.handle.clone()).width(Fill), drawn])
-        .id(PICTURE)
-        .into()
+    // As large as the room left allows, in its own shape: nothing is pushed off the screen.
+    responsive(move |room| {
+        let size = fitted(room, picture);
+        let shown = image(picture.handle.clone()).width(Fill).height(Fill);
+        let drawn = Canvas::new(Boxes { areas, chosen })
+            .width(Fill)
+            .height(Fill);
+        let boxed = container(stack![shown, drawn])
+            .id(PICTURE)
+            .width(size.width)
+            .height(size.height);
+        container(boxed).center(Fill).into()
+    })
+    .into()
+}
+
+/// The largest size of the picture's shape within `room`.
+fn fitted(room: Size, picture: &Picture) -> Size {
+    let (width, height) = (picture.width.max(1) as f32, picture.height.max(1) as f32);
+    let scale = (room.width / width).min(room.height / height).max(0.0);
+    Size::new(width * scale, height * scale)
 }
 
 struct Boxes<'a> {
@@ -60,9 +74,9 @@ const LINE: f32 = 2.0;
 const DASH: f32 = 6.0;
 const GAP: f32 = 4.0;
 
-/// The border of `area` as filled bars. A stroked path reaches past the bounds the
+/// The border of `area` as filled bars, side by side. A stroked path reaches past the bounds the
 /// renderer repaints by, which leaves ghosts of old borders on screen.
-fn bars(area: Rectangle, dashed: bool) -> Vec<Rectangle> {
+fn bars(area: Rectangle, dashed: bool) -> [Vec<Rectangle>; 4] {
     let half = LINE / 2.0;
     let (left, top) = (area.x - half, area.y - half);
     let (width, height) = (area.width + LINE, (area.height - LINE).max(0.0));
@@ -74,8 +88,8 @@ fn bars(area: Rectangle, dashed: bool) -> Vec<Rectangle> {
         down(left),
         down(left + area.width),
     ];
-    let mut bars = Vec::new();
-    for (start, length, level) in sides {
+    sides.map(|(start, length, level)| {
+        let mut bars = Vec::new();
         let (piece, step) = if dashed {
             (DASH, DASH + GAP)
         } else {
@@ -91,8 +105,8 @@ fn bars(area: Rectangle, dashed: bool) -> Vec<Rectangle> {
             });
             at += step;
         }
-    }
-    bars
+        bars
+    })
 }
 
 impl canvas::Program<Message> for Boxes<'_> {
@@ -137,8 +151,17 @@ impl canvas::Program<Message> for Boxes<'_> {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let mut outline = |at: Point, size: Size, index: usize, dashed: bool| {
-            for bar in bars(Rectangle::new(at, size), dashed) {
-                frame.fill_rectangle(bar.position(), bar.size(), style::area(index));
+            // One piece a side: the renderer repaints each changed piece on its own.
+            for side in bars(Rectangle::new(at, size), dashed) {
+                if side.is_empty() {
+                    continue;
+                }
+                let path = canvas::Path::new(|path| {
+                    for bar in &side {
+                        path.rectangle(bar.position(), bar.size());
+                    }
+                });
+                frame.fill(&path, style::area(index));
             }
         };
         for (index, region) in self.areas.iter().enumerate() {
@@ -188,6 +211,70 @@ mod tests {
     use iced_tiny_skia::geometry::Geometry as Drawn;
 
     use super::*;
+
+    /// Bars drawn as one piece must stay as sharp as drawn one by one: a smoothed edge reaches
+    /// past the bounds the renderer repaints by.
+    #[test]
+    fn a_side_in_one_piece_paints_what_its_bars_paint_alone() {
+        let renderer = Renderer::new(Font::DEFAULT, Pixels(16.0));
+        let size = Size::new(400.0, 300.0);
+        let area = Rectangle::new(Point::new(20.4, 30.7), Size::new(301.3, 150.6));
+        let painted = |one_piece: bool| {
+            let mut frame = Frame::new(&renderer, size);
+            for side in bars(area, true) {
+                if one_piece {
+                    let path = canvas::Path::new(|path| {
+                        for bar in &side {
+                            path.rectangle(bar.position(), bar.size());
+                        }
+                    });
+                    frame.fill(&path, style::area(0));
+                } else {
+                    for bar in &side {
+                        frame.fill_rectangle(bar.position(), bar.size(), style::area(0));
+                    }
+                }
+            }
+            let Drawn::Live { primitives, .. } = frame.into_geometry() else {
+                panic!("not drawn now");
+            };
+            let mut pixels = tiny_skia::Pixmap::new(400, 300).unwrap();
+            let still = tiny_skia::Transform::identity();
+            for primitive in primitives {
+                let iced_tiny_skia::Primitive::Fill { path, paint, rule } = primitive else {
+                    panic!("not filled");
+                };
+                pixels.fill_path(&path, &paint, rule, still, None);
+            }
+            pixels.take()
+        };
+        assert!(painted(true) == painted(false));
+    }
+
+    /// The renderer repaints each piece that changed on its own, at a cost for each: a dashed
+    /// border of hundreds of pieces crossing another made a drag crawl.
+    #[test]
+    fn a_border_is_drawn_as_one_piece_a_side_however_long() {
+        let areas = vec![Some([0.05, 0.05, 0.60, 0.60]), None];
+        let boxes = Boxes {
+            areas: &areas,
+            chosen: 0,
+        };
+        let renderer = Renderer::new(Font::DEFAULT, Pixels(16.0));
+        let bounds = Rectangle::with_size(Size::new(1600.0, 900.0));
+        let drawn = boxes.draw(
+            &Drag(Some(Point::new(1200.0, 700.0))),
+            &renderer,
+            &style::theme(),
+            bounds,
+            mouse::Cursor::Available(Point::new(400.0, 200.0)),
+        );
+        let [Drawn::Live { primitives, .. }] = drawn.as_slice() else {
+            panic!("{drawn:?}");
+        };
+        // Four sides of the area and four of the dashed border being dragged.
+        assert_eq!(primitives.len(), 8);
+    }
 
     /// The renderer repaints what moved by the bounds it is told: paint outside them
     /// stays on screen as a ghost of the old border.

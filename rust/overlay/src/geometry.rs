@@ -105,6 +105,17 @@ pub fn popup_corner(screen: Rect, bubble: Rect, size: (i32, i32)) -> (i32, i32) 
     (left, top)
 }
 
+/// The corner of a popup of `size` at the top middle of the window `frame`, on the screen
+/// area `screen`: out of the way of a subtitle while the areas are drawn.
+pub fn top_corner(screen: Rect, frame: Rect, size: (i32, i32)) -> (i32, i32) {
+    let (width, height) = size;
+    let middle = frame.left + (frame.right - frame.left - width) / 2;
+    (
+        middle.min(screen.right - width).max(screen.left),
+        frame.top.min(screen.bottom - height).max(screen.top),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +233,24 @@ mod tests {
         );
         // Higher than the screen: from its top.
         assert_eq!(popup_corner(screen, bubble(900, 100), (400, 900)), (490, 0));
+    }
+
+    #[test]
+    fn the_small_popup_goes_to_the_top_middle_of_the_window_and_stays_on_screen() {
+        let screen = Rect {
+            left: 0,
+            top: 0,
+            right: 1000,
+            bottom: 700,
+        };
+        assert_eq!(top_corner(screen, FRAME, (400, 300)), (300, 50));
+        // A window half off the screen.
+        let off = Rect {
+            left: 800,
+            top: -40,
+            right: 1600,
+            bottom: 500,
+        };
+        assert_eq!(top_corner(screen, off, (400, 300)), (600, 0));
     }
 }

@@ -2,6 +2,9 @@ Status: live document; last updated 2027-01-01.
 
 # Plan
 
+A roadmap, not a work log: add a row only when the owner asks for one or agrees to one.
+Fixes, UI adjustments and follow-ups get no row; how they behave goes to the module doc.
+
 ## Milestones
 
 | Milestone | Status |
@@ -26,6 +29,7 @@ Status: live document; last updated 2027-01-01.
 | Subtitle over the game | done 2026-12-31, see [subtitle-overlay](../architecture/subtitle-overlay.md) |
 | Vietnamese subtitles | done 2026-12-31, see [languages](../architecture/languages.md) |
 | Vietnamese subtitles read aloud | done 2027-01-01, see [speech](../architecture/speech.md) |
+| Settings screen, a speed for each voice, the areas screen | done 2027-01-01, see [ui](../architecture/ui.md) |
 
 ## Open items
 

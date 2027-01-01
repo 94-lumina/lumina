@@ -45,6 +45,8 @@ pub enum Effect {
     Reopen,
     /// Close the popup and give the game the focus back.
     Dismiss,
+    /// Move the popup with the pointer, as a title bar would.
+    Drag,
     OpenMain,
     Quit,
     Copy(String),
@@ -56,7 +58,8 @@ pub enum Message {
     Changed,
     /// A subtitle was shown or ended.
     Subtitle,
-    ListWindows,
+    /// The list of windows is opened or closed.
+    PickWindow(bool),
     Watch(isize),
     Pause(bool),
     Threads(usize),
@@ -70,6 +73,7 @@ pub enum Message {
     EnterGame,
     Reopen,
     ShowAreas,
+    ShowSettings,
     Back,
     Retake,
     /// The area a drag draws.
@@ -89,6 +93,8 @@ pub enum Message {
     Copy(String),
     ClearHistory,
     Escape,
+    /// The popup was taken hold of by its header.
+    Drag,
     OpenMain,
     Quit,
 }
@@ -98,6 +104,7 @@ pub enum Screen {
     #[default]
     Reader,
     Areas,
+    Settings,
 }
 
 #[derive(Default)]
@@ -107,6 +114,8 @@ pub struct View {
     pub screen: Screen,
     pub state: Snapshot,
     pub windows: Vec<Listed>,
+    /// The list of windows is open.
+    pub picking: bool,
     pub entries: Vec<Entry>,
     pub picture: Option<Picture>,
     /// What the last thing the user did failed with.
@@ -181,8 +190,14 @@ impl View {
         match message {
             Message::Changed => self.state = backend.state(),
             Message::Subtitle => self.entries = backend.history(),
-            Message::ListWindows => self.list(backend),
+            Message::PickWindow(open) => {
+                self.picking = open;
+                if open {
+                    self.list(backend);
+                }
+            }
             Message::Watch(id) => {
+                self.picking = false;
                 self.picture = None;
                 self.change(backend, |app| app.watch(id));
             }
@@ -211,14 +226,17 @@ impl View {
             }
             Message::Reopen => return Some(Effect::Reopen),
             Message::ShowAreas => {
+                self.picking = false;
                 self.screen = Screen::Areas;
-                self.take_picture(backend);
+                if !self.on_game() {
+                    self.take_picture(backend);
+                }
             }
-            Message::Back => {
-                self.screen = Screen::Reader;
-                self.naming = None;
-                self.asking = false;
+            Message::ShowSettings => {
+                self.picking = false;
+                self.screen = Screen::Settings;
             }
+            Message::Back => self.leave(),
             Message::Retake => self.take_picture(backend),
             Message::Choose(index) => self.chosen = index,
             Message::Switch(index, on) => {
@@ -259,11 +277,28 @@ impl View {
                 self.entries = backend.history();
                 self.open = None;
             }
+            // An open list is closed first, and drawing on the game is left, before the popup.
+            Message::Escape if self.picking => self.picking = false,
+            Message::Escape if self.on_game() => self.leave(),
             Message::Escape => return self.popup.then_some(Effect::Dismiss),
+            Message::Drag => return self.popup.then_some(Effect::Drag),
             Message::OpenMain => return Some(Effect::OpenMain),
             Message::Quit => return Some(Effect::Quit),
         }
         None
+    }
+
+    /// The areas are drawn on the game itself: in the popup, which has the game behind it.
+    pub fn on_game(&self) -> bool {
+        self.popup && self.screen == Screen::Areas
+    }
+
+    /// Back to the reader from whatever screen.
+    fn leave(&mut self) {
+        self.screen = Screen::Reader;
+        self.picking = false;
+        self.naming = None;
+        self.asking = false;
     }
 
     pub fn on_default(&self) -> bool {

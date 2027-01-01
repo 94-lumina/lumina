@@ -9,14 +9,14 @@ use std::{
 use iced::{
     keyboard::{self, key::Named},
     widget::{operation, space},
-    window::{self, Level, Mode as Shown},
+    window::{self, settings::platform::CornerPreference, Level, Mode as Shown},
     Element, Event, Size, Subscription, Task, Theme,
 };
 use lumina_overlay::{
     geometry::{Owner, Place},
     picture::Status,
     subtitle::Subtitle,
-    OverGame,
+    Drawing, OverGame,
 };
 
 use crate::{
@@ -25,13 +25,15 @@ use crate::{
     mode::{Action, Input, Mode},
     paths, restart, screens, style,
     tray::Tray,
-    view::{self, Effect, View},
+    view::{self, format::dragged, Effect, View},
 };
 
 const MAIN_TITLE: &str = "Đọc phụ đề";
 const MAIN_SIZE: Size = Size::new(440.0, 680.0);
 const MAIN_SMALLEST: Size = Size::new(360.0, 420.0);
 const POPUP_SIZE: Size = Size::new(440.0, 620.0);
+/// The popup while the areas are drawn on the game: only the choices, out of the way.
+const DRAWING_SIZE: Size = Size::new(440.0, 260.0);
 /// A game found to be in full screen this soon after going into it was so all along.
 const ENTERING: Duration = Duration::from_secs(5);
 /// The picture of the icon, 32 pixels wide and high.
@@ -45,6 +47,8 @@ pub enum Message {
     PopupOpened(window::Id),
     /// The popup's window as Windows knows it.
     PopupHandle(window::Id, u64),
+    /// The popup has its new size.
+    PopupSized(window::Id),
     Focused(window::Id),
     CloseRequested(window::Id),
     Escape(window::Id),
@@ -59,10 +63,13 @@ pub struct Ui {
     popup: Option<(window::Id, View)>,
     /// The popup's window as Windows knows it, once it has been told.
     popup_handle: Option<isize>,
+    /// The popup was made small, for drawing on the game.
+    small: bool,
     entered: Option<Instant>,
     tray: Option<Tray>,
-    /// What was last told of the subtitle, of the popup and whether the bubble shows.
-    told: Option<(Subtitle, Option<isize>, bool)>,
+    /// What was last told of the subtitle, of the popup, whether the bubble shows and what
+    /// is being drawn.
+    told: Option<(Subtitle, Option<isize>, bool, Option<Drawing>)>,
 }
 
 fn settings(size: Size) -> window::Settings {
@@ -87,8 +94,13 @@ fn popup_settings() -> window::Settings {
     // Shown once it has been put beside the bubble.
     popup.visible = false;
     popup.level = Level::AlwaysOnTop;
+    // No title bar and so none of its buttons: it is closed by Esc, F8, the bubble or a click
+    // on the game, and dragged by its header.
+    popup.decorations = false;
+    popup.resizable = false;
     popup.minimizable = false;
     popup.platform_specific.skip_taskbar = true;
+    popup.platform_specific.corner_preference = CornerPreference::Round;
     popup
 }
 
@@ -102,6 +114,7 @@ impl Ui {
             main: None,
             popup: None,
             popup_handle: None,
+            small: false,
             entered: None,
             tray,
             told: None,
@@ -162,7 +175,7 @@ impl Ui {
         let task = self.handle(message);
         // Anything may have changed what lies over the game.
         self.follow_game();
-        task
+        Task::batch([task, self.fit_popup()])
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
@@ -175,6 +188,7 @@ impl Ui {
                 window::raw_id::<Message>(id).map(move |handle| Message::PopupHandle(id, handle))
             }
             Message::PopupHandle(id, handle) => self.show_popup(id, handle),
+            Message::PopupSized(id) => self.place_popup(id),
             Message::Focused(id) if self.is_popup(id) => self.take(Input::Focus(Owner::App)),
             Message::Focused(_) => Task::none(),
             Message::CloseRequested(id) if self.is_popup(id) => self.take(Input::Dismiss),
@@ -192,6 +206,7 @@ impl Ui {
                 self.app.subtitle_moved(place);
                 Task::none()
             }
+            Signal::AreaDragged { from, to, size } => self.area_dragged(from, to, size),
             Signal::Moved(place) => {
                 self.app.bubble_moved(place);
                 Task::none()
@@ -254,6 +269,7 @@ impl Ui {
                 }
             }
             Some(Effect::Dismiss) => self.take(Input::Dismiss),
+            Some(Effect::Drag) => window::drag(id),
             Some(Effect::OpenMain) => self.take(Input::Open),
             Some(Effect::Quit) => iced::exit(),
             Some(Effect::Copy(text)) => iced::clipboard::write(text),
@@ -376,13 +392,75 @@ impl Ui {
             return;
         };
         let popup = self.popup.as_ref().and(self.popup_handle);
-        let told = (self.app.subtitle(), popup, self.mode.in_game());
+        let drawing = self.drawing();
+        let told = (self.app.subtitle(), popup, self.mode.in_game(), drawing);
         if self.told.as_ref() != Some(&told) {
             over.set_bubble(told.2);
             over.set_popup(told.1);
+            over.set_drawing(told.3.clone());
             over.set_subtitle(told.0.clone());
             self.told = Some(told);
         }
+    }
+
+    /// What is drawn on the game: the areas, while the popup is on their screen.
+    fn drawing(&self) -> Option<Drawing> {
+        let (_, view) = self.popup.as_ref().filter(|(_, view)| view.on_game())?;
+        let colour = |index| {
+            let [red, green, blue, _] = style::area(index).into_rgba8();
+            [red, green, blue]
+        };
+        Some(Drawing {
+            areas: std::array::from_fn(|i| view.state.areas.get(i).copied().flatten()),
+            chosen: view.chosen,
+            colours: std::array::from_fn(colour),
+        })
+    }
+
+    /// The area a drag on the game makes goes to the popup, as one on its picture would.
+    fn area_dragged(
+        &mut self,
+        from: (i32, i32),
+        to: (i32, i32),
+        size: (i32, i32),
+    ) -> Task<Message> {
+        let Some((id, _)) = self.popup.as_ref().filter(|(_, view)| view.on_game()) else {
+            return Task::none();
+        };
+        let id = *id;
+        let point = |(x, y): (i32, i32)| (x as f32, y as f32);
+        match dragged(point(from), point(to), point(size)) {
+            Some(region) => self.act(id, view::Message::Drawn(region)),
+            None => Task::none(),
+        }
+    }
+
+    /// Small while drawing on the game, and as before after it. It is placed once it has
+    /// its size.
+    fn fit_popup(&mut self) -> Task<Message> {
+        let (Some((id, view)), Some(_)) = (&self.popup, self.popup_handle) else {
+            return Task::none();
+        };
+        let (id, small) = (*id, view.on_game());
+        if small == self.small {
+            return Task::none();
+        }
+        self.small = small;
+        let size = if small { DRAWING_SIZE } else { POPUP_SIZE };
+        window::resize(id, size).chain(Task::done(Message::PopupSized(id)))
+    }
+
+    /// Small, at the top of the game; else beside the bubble.
+    fn place_popup(&mut self, id: window::Id) -> Task<Message> {
+        let handle = self.popup_handle.filter(|_| self.is_popup(id));
+        if let (Some(handle), Some((_, Some(over)))) = (handle, &self.over) {
+            if self.small {
+                over.place_above(handle);
+            } else {
+                over.place_beside(handle);
+            }
+        }
+        Task::none()
     }
 
     fn open_main(&mut self) -> Task<Message> {
@@ -401,6 +479,7 @@ impl Ui {
         let (id, opened) = window::open(popup_settings());
         self.popup = Some((id, View::new(true, &self.app)));
         self.popup_handle = None;
+        self.small = false;
         opened.map(Message::PopupOpened)
     }
 
@@ -488,5 +567,63 @@ mod tests {
         let gone = window::Id::unique();
         assert_eq!(ui.update(Message::CloseRequested(gone)).units(), 0);
         assert_eq!(ui.update(Message::CloseRequested(main)).units(), 1);
+    }
+
+    #[test]
+    fn a_drag_on_the_game_draws_the_area_chosen_in_the_popup() {
+        let mut ui = ui();
+        ui.app.lock().window = Some(Listed {
+            id: 1,
+            title: "Game".into(),
+            program: String::new(),
+        });
+        let _ = ui.open_popup();
+        let id = ui.popup.as_ref().unwrap().0;
+        assert_eq!(ui.drawing(), None);
+        let _ = ui.update(Message::View(id, view::Message::ShowAreas));
+        let drawing = ui.drawing().expect("the popup is on the areas screen");
+        assert!(drawing.areas[0].is_some() && drawing.areas[1].is_none());
+        let _ = ui.update(Message::View(id, view::Message::Switch(1, true)));
+        let _ = ui.update(Message::Signal(Signal::AreaDragged {
+            from: (100, 50),
+            to: (300, 250),
+            size: (1000, 500),
+        }));
+        let drawing = ui.drawing().unwrap();
+        assert_eq!(drawing.chosen, 1);
+        assert_eq!(drawing.areas[1], Some([0.1, 0.1, 0.2, 0.4]));
+        // Too small to be meant: the area stays.
+        let _ = ui.update(Message::Signal(Signal::AreaDragged {
+            from: (100, 50),
+            to: (103, 52),
+            size: (1000, 500),
+        }));
+        assert_eq!(ui.drawing().unwrap().areas[1], drawing.areas[1]);
+        let _ = ui.update(Message::View(id, view::Message::Back));
+        assert_eq!(ui.drawing(), None);
+    }
+
+    #[test]
+    fn the_popup_is_made_small_while_drawing_and_put_back_after() {
+        let mut ui = ui();
+        let _ = ui.open_popup();
+        let id = ui.popup.as_ref().unwrap().0;
+        ui.popup_handle = Some(1);
+        assert!(!ui.small);
+        let opened = ui.update(Message::View(id, view::Message::ShowAreas));
+        assert!(ui.small && opened.units() > 0);
+        // Asked once, not at every message.
+        let again = ui.update(Message::Signal(Signal::Subtitle));
+        assert_eq!(again.units(), 0);
+        let back = ui.update(Message::View(id, view::Message::Back));
+        assert!(!ui.small && back.units() > 0);
+    }
+
+    #[test]
+    fn the_popup_has_none_of_the_title_buttons() {
+        let popup = popup_settings();
+        // No title bar, so no buttons; with no resizing, no way to maximize either.
+        assert!(!popup.decorations && !popup.resizable);
+        assert!(main_settings().decorations);
     }
 }

@@ -15,7 +15,7 @@ use lumina_core::profiles::Speech;
 use lumina_speech::{
     queue::{Output, Queue},
     stretch::Stretcher,
-    Tts, SAMPLE_RATE, VOICES,
+    usual_speed, Tts, SAMPLE_RATE, VOICES,
 };
 use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
 
@@ -138,12 +138,19 @@ impl Spoken {
         Ok(Self {
             tts,
             voice: voice.into(),
-            speed: speech.speed,
+            speed: speed_of(speech),
             hurry: Arc::default(),
             player,
             _output: output,
         })
     }
+}
+
+/// The speed the chosen voice is to be made at.
+pub fn speed_of(speech: &Speech) -> f32 {
+    let voice = known(&speech.voice);
+    let chosen = speech.speeds.get(voice).copied();
+    chosen.unwrap_or_else(|| usual_speed(voice))
 }
 
 /// The voice of that name, or the first if there is none.
@@ -157,7 +164,7 @@ fn known(voice: &str) -> &str {
 
 impl Voice for Spoken {
     fn choose(&mut self, speech: &Speech) -> Result<(), String> {
-        self.speed = speech.speed;
+        self.speed = speed_of(speech);
         self.player.set_volume(speech.volume);
         let voice = known(&speech.voice);
         if voice != self.voice {
@@ -322,6 +329,20 @@ mod tests {
         assert_eq!(did, ["một", "hai"]);
         assert_eq!(loaded, ["vf_mai_anh"]);
         assert!(told.is_empty());
+    }
+
+    #[test]
+    fn a_voice_is_made_at_its_own_speed() {
+        let mut speech = Speech {
+            voice: "vf_kim_thanh".into(),
+            ..Speech::default()
+        };
+        assert_eq!(speed_of(&speech), 1.4);
+        speech.speeds.insert("vf_kim_thanh".into(), 1.0);
+        speech.speeds.insert("vm_adam".into(), 1.7);
+        assert_eq!(speed_of(&speech), 1.0);
+        speech.voice = "vf_mai_anh".into();
+        assert_eq!(speed_of(&speech), 1.2);
     }
 
     #[test]

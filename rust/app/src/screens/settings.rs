@@ -1,0 +1,219 @@
+//! What is chosen once and seldom changed.
+
+use iced::{
+    widget::{
+        button, checkbox, column, container, mouse_area, pick_list, row, scrollable, slider, text,
+    },
+    Center, Element, Fill,
+};
+use lumina_core::{
+    language::Language,
+    profiles::{Align, Overlay, Speech},
+};
+use lumina_speech::usual_speed;
+
+use super::{back, control, read_aloud};
+use crate::{
+    style,
+    view::{Message, View},
+};
+
+const THREADS_NOTE: &str = "2 luồng đọc nhanh hơn; 1 luồng dùng CPU thấp hơn lúc đọc.";
+/// A speed this near the voice's usual one is that one.
+const SAME_SPEED: f32 = 0.01;
+const NAME_WIDTH: f32 = 70.0;
+
+pub fn view(view: &View) -> Element<'_, Message> {
+    let mut all = column![
+        row![back(), text("Cài đặt").size(16)]
+            .spacing(8)
+            .align_y(Center),
+        section("Phụ đề của game", languages(view.state.language)),
+        section("Hiện trên game", over_game(view.state.overlay)),
+    ]
+    .spacing(16)
+    .padding(10);
+    if view.state.language == Language::Vietnamese {
+        let shown = view.sliding.as_ref().unwrap_or(&view.state.speech);
+        all = all.push(section("Đọc thành tiếng", reading_aloud(shown)));
+    }
+    let note = text(THREADS_NOTE).size(style::SMALL).color(style::MUTED);
+    let cpu = column![threads(view.state.threads), note].spacing(8);
+    all = all.push(section("CPU khi đọc", cpu.into()));
+    scrollable(all).width(Fill).height(Fill).into()
+}
+
+fn section<'a>(name: &'a str, content: Element<'a, Message>) -> Element<'a, Message> {
+    column![text(name).size(style::SMALL).color(style::MUTED), content]
+        .spacing(8)
+        .into()
+}
+
+/// One of a row of choices; the one in use stands out.
+fn choice<'a>(label: &'a str, chosen: bool, message: Message) -> Element<'a, Message> {
+    button(text(label).width(Fill).center())
+        .on_press(message)
+        .width(Fill)
+        .padding(style::CONTROL)
+        .style(if chosen { style::primary } else { style::plain })
+        .into()
+}
+
+fn languages<'a>(chosen: Language) -> Element<'a, Message> {
+    let choices = Language::ALL.map(|language| {
+        let label = match language {
+            Language::English => "Tiếng Anh",
+            Language::Vietnamese => "Tiếng Việt",
+        };
+        choice(label, language == chosen, Message::Language(language))
+    });
+    iced::widget::Row::with_children(choices).spacing(8).into()
+}
+
+fn threads<'a>(chosen: usize) -> Element<'a, Message> {
+    let of = |count: usize, label| choice(label, count == chosen, Message::Threads(count));
+    row![of(1, "1 luồng"), of(2, "2 luồng")].spacing(8).into()
+}
+
+/// What the subtitle over the game shows, and how it is aligned.
+fn over_game<'a>(chosen: Overlay) -> Element<'a, Message> {
+    let tick = |ticked: bool, label: &'a str, change: fn(Overlay, bool) -> Overlay| {
+        checkbox(ticked)
+            .label(label)
+            .on_toggle(move |on| Message::Overlay(change(chosen, on)))
+    };
+    let boxes = row![
+        tick(chosen.text, "Sub gốc", |was, text| Overlay {
+            text,
+            ..was
+        }),
+        // Translating is not built yet.
+        checkbox(false).label("Sub dịch"),
+        tick(chosen.first_read, "Đọc đầu", |was, first_read| {
+            Overlay { first_read, ..was }
+        }),
+        tick(chosen.settle, "Chốt", |was, settle| Overlay {
+            settle,
+            ..was
+        }),
+        tick(chosen.matching, "Khớp", |was, matching| Overlay {
+            matching,
+            ..was
+        }),
+    ]
+    .spacing(12)
+    .wrap();
+    let align = |align: Align, label| {
+        let message = Message::Overlay(Overlay { align, ..chosen });
+        choice(label, align == chosen.align, message)
+    };
+    let aligns = row![
+        align(Align::Left, "Canh trái"),
+        align(Align::Centre, "Canh giữa"),
+        align(Align::Right, "Canh phải"),
+    ]
+    .spacing(8);
+    column![aligns, boxes].spacing(8).into()
+}
+
+/// A voice as the list names it.
+#[derive(Clone, Copy, PartialEq)]
+struct Voice {
+    name: &'static str,
+    label: &'static str,
+}
+
+impl std::fmt::Display for Voice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str(self.label)
+    }
+}
+
+const VOICES: [Voice; 4] = [
+    Voice {
+        name: "vm_adam",
+        label: "Adam · nam miền Nam",
+    },
+    Voice {
+        name: "vf_kim_thanh",
+        label: "Kim Thanh · nữ miền Nam",
+    },
+    Voice {
+        name: "vm_duc_tri",
+        label: "Đức Trí · nam miền Bắc",
+    },
+    Voice {
+        name: "vf_mai_anh",
+        label: "Mai Anh · nữ miền Bắc",
+    },
+];
+
+/// Whether subtitles are read aloud, and while they are, how.
+fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
+    let mut all = column![read_aloud(chosen)].spacing(8);
+    if !chosen.on {
+        return all.into();
+    }
+    let named = VOICES.into_iter().find(|voice| voice.name == chosen.voice);
+    let voice = pick_list(VOICES, named, move |voice: Voice| {
+        Message::Speech(Speech {
+            voice: voice.name.into(),
+            ..chosen.clone()
+        })
+    })
+    .width(Fill)
+    .padding(style::CONTROL)
+    .style(style::picker);
+
+    // Each voice keeps its own speed; only one that differs from its usual one is kept.
+    let usual = usual_speed(&chosen.voice);
+    let own = chosen.speeds.get(&chosen.voice).copied();
+    let speed = own.unwrap_or(usual);
+    let speeds = slider(0.8..=1.8, speed, move |speed: f32| {
+        let mut speech = chosen.clone();
+        if (speed - usual).abs() < SAME_SPEED {
+            speech.speeds.remove(&speech.voice);
+        } else {
+            speech.speeds.insert(speech.voice.clone(), speed);
+        }
+        Message::SlidingSpeech(speech)
+    })
+    .step(0.1_f32)
+    .default(usual)
+    .on_release(Message::SlidSpeech);
+    let reset = own.map(|_| {
+        let mut speech = chosen.clone();
+        speech.speeds.remove(&speech.voice);
+        Message::Speech(speech)
+    });
+    let reset = control(text(format!("Mặc định {usual:.1}x")), reset);
+
+    let volume = slider(0.0..=1.0, chosen.volume, move |volume| {
+        Message::SlidingSpeech(Speech {
+            volume,
+            ..chosen.clone()
+        })
+    })
+    .step(0.1_f32)
+    .on_release(Message::SlidSpeech);
+
+    // Kept when let go. The arrow keys and the wheel change a slider without that, so also when
+    // the pointer leaves it, which they need it over.
+    let speeds = mouse_area(speeds).on_exit(Message::SlidSpeech);
+    let volume = mouse_area(volume).on_exit(Message::SlidSpeech);
+    let named = |name| text(name).width(NAME_WIDTH);
+    all = all
+        .push(row![named("Giọng"), voice].spacing(8).align_y(Center))
+        .push(
+            row![
+                named("Tốc độ"),
+                speeds,
+                container(text(format!("{speed:.1}x"))).width(32),
+                reset,
+            ]
+            .spacing(8)
+            .align_y(Center),
+        )
+        .push(row![named("Âm lượng"), volume].spacing(8).align_y(Center));
+    all.into()
+}
