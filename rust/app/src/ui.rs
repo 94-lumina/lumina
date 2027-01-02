@@ -28,7 +28,7 @@ use crate::{
     view::{self, format::dragged, Effect, View},
 };
 
-const MAIN_TITLE: &str = "Đọc phụ đề";
+const MAIN_TITLE: &str = "Lumina - Đọc phụ đề";
 const MAIN_SIZE: Size = Size::new(440.0, 680.0);
 const MAIN_SMALLEST: Size = Size::new(360.0, 420.0);
 const POPUP_SIZE: Size = Size::new(440.0, 620.0);
