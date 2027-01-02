@@ -31,16 +31,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check that the tag names the version
-        if: github.ref_type == 'tag'
-        run: python build_package.py --check-tag "$GITHUB_REF_NAME"
-
       # .venv, where rust/.cargo/config.toml and the tests look for it.
       - name: Set up Python
         run: |
           python -m venv .venv
           .venv/Scripts/python.exe -m pip install -r requirements.txt
           cygpath -w "$PWD/.venv/Lib/site-packages/openvino/libs" >> "$GITHUB_PATH"
+
+      - name: Check that the tag names the version
+        if: github.ref_type == 'tag'
+        run: .venv/Scripts/python.exe build_package.py --check-tag "$GITHUB_REF_NAME"
 
       - name: Set up Rust
         run: |
