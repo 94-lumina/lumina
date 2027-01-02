@@ -16,38 +16,106 @@ pub struct Timed {
     pub text: String,
 }
 
+/// A sentence is not cut off within a line if it, or what would be left of the line as a
+/// sentence of its own, has fewer words: the voice would only stumble over such scraps.
+const SHORTEST: usize = 3;
+
+/// Words whose full stop ends no sentence; initials and "e.g." are known by their shape.
+const TITLES: [&str; 11] = [
+    "Mr", "Mrs", "Ms", "Dr", "Prof", "St", "Jr", "TP", "TS", "GS", "PGS",
+];
+
 /// The sentences of `lines`, which are in the order they start. Captions of sounds are left out.
+///
+/// A sentence that ends within a line is cut there. When the next one starts is then told by
+/// its place in the line, over the time until the next line starts.
 pub fn sentences(lines: &[Timed]) -> Vec<Timed> {
+    let spoken: Vec<Timed> = lines
+        .iter()
+        .map(|line| Timed {
+            text: said(&line.text),
+            ..*line
+        })
+        .filter(|line| !line.text.is_empty())
+        .collect();
     let mut all: Vec<Timed> = Vec::new();
-    // Whether the last sentence takes more.
-    let mut open = false;
-    for line in lines {
-        let text = said(&line.text);
-        if text.is_empty() {
-            continue;
-        }
-        let end = line.start + line.length;
-        match all
-            .last_mut()
-            .filter(|last| open && line.start - (last.start + last.length) < PAUSE)
-        {
-            Some(last) => {
-                last.text.push(' ');
-                last.text.push_str(&text);
-                last.length = last.length.max(end - last.start);
-            }
-            None => all.push(Timed {
-                start: line.start,
-                length: line.length,
-                text,
-            }),
-        }
-        open = all.last().is_some_and(|last| {
-            let closed = last.text.trim_end_matches(['"', '\'', '\u{201d}', ')']);
-            !closed.ends_with(['.', '?', '!', '\u{2026}']) && last.text.chars().count() < LONGEST
+    for (at, line) in spoken.iter().enumerate() {
+        // Subtitles made by the computer stay on after the next has started.
+        let span = spoken.get(at + 1).map_or(line.length, |next| {
+            (next.start - line.start).min(line.length)
         });
+        let letters = line.text.chars().count() as f64;
+        let (mut from, mut start) = (0, line.start);
+        for (end, rest) in marks(&line.text) {
+            let (head, tail) = (&line.text[from..end], &line.text[rest..]);
+            let before = all.last().filter(|last| takes(last, start));
+            let so_far = before.map_or(0, |last| words(&last.text)) + words(head);
+            if so_far < SHORTEST || (words(tail) < SHORTEST && closed(tail)) {
+                continue;
+            }
+            let next = line.start + span * line.text[..rest].chars().count() as f64 / letters;
+            join(&mut all, head, start, next);
+            (from, start) = (rest, next);
+        }
+        join(
+            &mut all,
+            &line.text[from..],
+            start,
+            line.start + line.length,
+        );
     }
     all
+}
+
+/// Adds words shown from `start` to `end` to the last sentence, or as a new one.
+fn join(all: &mut Vec<Timed>, text: &str, start: f64, end: f64) {
+    match all.last_mut().filter(|last| takes(last, start)) {
+        Some(last) => {
+            last.text.push(' ');
+            last.text.push_str(text);
+            last.length = last.length.max(end - last.start);
+        }
+        None => all.push(Timed {
+            start,
+            length: end - start,
+            text: text.into(),
+        }),
+    }
+}
+
+/// Whether words starting at `start` go on with this sentence.
+fn takes(sentence: &Timed, start: f64) -> bool {
+    !closed(&sentence.text)
+        && sentence.text.chars().count() < LONGEST
+        && start - (sentence.start + sentence.length) < PAUSE
+}
+
+fn closed(text: &str) -> bool {
+    let bare = text.trim_end_matches(['"', '\'', '\u{201d}', ')']);
+    bare.ends_with(['.', '?', '!', '\u{2026}'])
+}
+
+fn words(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+/// Where a sentence ends within a line of single spaces: (its end, the start of the next).
+fn marks(line: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    line.match_indices(' ').filter_map(|(end, _)| {
+        let (head, rest) = (&line[..end], &line[end + 1..]);
+        let opened = rest.trim_start_matches(['"', '\'', '\u{201c}', '(', '-']);
+        if !closed(head) || !opened.starts_with(char::is_uppercase) {
+            return None;
+        }
+        let word = head.rsplit(' ').next().unwrap_or(head);
+        if let Some(word) = word.strip_suffix('.') {
+            let word = word.trim_end_matches('.');
+            if word.contains('.') || word.chars().count() == 1 || TITLES.contains(&word) {
+                return None;
+            }
+        }
+        Some((end, end + 1))
+    })
 }
 
 /// How much faster speech of `spoken` seconds is to be played to end within `time` seconds:
@@ -117,6 +185,70 @@ mod tests {
         let joined = sentences(&lines);
         assert_eq!(joined[0], line(0.0, 6.0, "we look at the first part."));
         assert_eq!(joined[1], line(4.0, 4.0, "Then the next"));
+    }
+
+    /// (start, end, text) of each sentence, the seconds to a tenth.
+    fn timed(lines: &[Timed]) -> Vec<(f64, f64, String)> {
+        let tenth = |second: f64| (second * 10.0).round() / 10.0;
+        sentences(lines)
+            .into_iter()
+            .map(|it| (tenth(it.start), tenth(it.start + it.length), it.text))
+            .collect()
+    }
+
+    #[test]
+    fn a_sentence_ending_within_a_line_is_cut_there_and_timed_by_its_place() {
+        let lines = [
+            line(0.0, 3.0, "Xong ph\u{1ea7}n m\u{1ed9}t. B\u{e2}y gi\u{1edd}"),
+            line(3.0, 3.0, "ta sang ph\u{1ea7}n hai. N\u{f3}"),
+            line(6.0, 3.0, "kh\u{f3} h\u{1a1}n m\u{1ed9}t ch\u{fa}t."),
+        ];
+        assert_eq!(
+            timed(&lines),
+            [
+                (0.0, 2.0, "Xong ph\u{1ea7}n m\u{1ed9}t.".into()),
+                (
+                    2.0,
+                    5.7,
+                    "B\u{e2}y gi\u{1edd} ta sang ph\u{1ea7}n hai.".into()
+                ),
+                (
+                    5.7,
+                    9.0,
+                    "N\u{f3} kh\u{f3} h\u{1a1}n m\u{1ed9}t ch\u{fa}t.".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_place_within_a_line_is_timed_up_to_where_the_next_line_starts() {
+        // They overlap: this one is spoken in its first 2 seconds, and shown for 6.
+        let lines = [
+            line(0.0, 6.0, "Here is one! And"),
+            line(2.0, 6.0, "the other."),
+        ];
+        assert_eq!(
+            timed(&lines),
+            [
+                (0.0, 1.6, "Here is one!".into()),
+                (1.6, 8.0, "And the other.".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_that_end_no_sentence_and_scraps_of_one_are_not_cut_at() {
+        for text in [
+            "We met Mr. Smith in the U.S. Army, e.g. Monday",
+            "We met J. Doe near TP. Vinh",
+            "It weighs about 3.5 kilos. or so",
+            // Too little before the mark, or after it, to be read on its own.
+            "V\u{e2}ng. Ch\u{fa}ng ta b\u{1eaf}t \u{111}\u{1ea7}u nh\u{e9}.",
+            "Ta \u{111}i th\u{f4}i n\u{e0}o. \u{110}\u{1b0}\u{1ee3}c r\u{1ed3}i.",
+        ] {
+            assert_eq!(texts(&[line(0.0, 3.0, text)]), [text]);
+        }
     }
 
     #[test]

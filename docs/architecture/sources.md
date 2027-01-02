@@ -51,6 +51,9 @@ video is never paused or its speed changed.
 
 - Lines are joined into sentences: until `.?!…`, a pause of about 1.5 s, or a length limit.
   Captions in brackets and `♪` are not said.
+- A sentence that ends within a line is cut there, and the next one's start is estimated from
+  its place in the line. Not after a title, an initial or "e.g.", and not where either side would
+  be fewer than 3 words.
 - A sentence is to end before the next one starts. As it is started, the time left for that is
   worked out from the video's position and rate, and its sound is played as much faster as it
   takes, up to 1.8 times on the app's speed scale. Being a little late is allowed.
