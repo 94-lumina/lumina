@@ -18,6 +18,14 @@ The app writes `result.txt` (overwritten at each start), `app.log` and `profiles
 `data\` beside the exe (for `cargo run`, in
 `rust/target/`).
 
+Shortcuts in `scripts\`, to double-click or run from anywhere:
+
+| Script | Does |
+|---|---|
+| `run-dev.bat` | builds and runs the app from the sources |
+| `build-dist.bat` | builds `dist\Lumina` and `dist\Lumina.zip` (see Package) |
+| `clean-target.bat` | `cargo clean`, keeping the development run's `data\` |
+
 ## The browser extension
 
 In Edge: `edge://extensions`, turn on developer mode, "Load unpacked", choose
