@@ -1,6 +1,6 @@
 Status: design agreed 2027-01-02. Fetching the models is built and its release, `models-v3`, published;
-updating the app is built and was tried against a server on the
-build computer; no release of the app exists yet.
+updating the app is built and was tried against a server on the build computer. The app's
+`v0.1.0` is a pre-release for the owner's trial; no update from a GitHub release has been tried.
 
 # Fetching the models, updating the app
 
@@ -107,5 +107,6 @@ Against a server on this computer:
 
 1. The list, the release `models-v3`, the first-start screen, the package without models.
 2. Updating.
-3. The owner tries both, then `v0.1.0`. Publishing either release is the owner's to order.
-   Updating is tried for real with the release after it.
+3. `v0.1.0` as a pre-release, which the owner tries and then marks as the latest
+   ([release steps](../ops/setup.md)). Publishing a release is the owner's to order.
+4. Updating is tried for real with the release after it.
