@@ -6,6 +6,7 @@ mod fade;
 pub mod geometry;
 mod instance;
 pub mod picture;
+mod placement;
 mod screen;
 pub mod subtitle;
 mod window;
@@ -13,6 +14,7 @@ mod window;
 pub use drawing::Drawing;
 pub use elevation::{out_of_reach, reopen_as_administrator, wait_for_end};
 pub use instance::claim;
+pub use placement::{placement, put};
 pub use screen::full_screen;
 pub use window::{focus, Event, OverGame, Raised};
 

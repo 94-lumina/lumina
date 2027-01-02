@@ -173,6 +173,18 @@ impl App {
         }
     }
 
+    pub fn window_place(&self) -> Option<[i32; 4]> {
+        self.lock().session.window_place()
+    }
+
+    /// Where the main window is left, for the next time it opens.
+    pub fn window_left(&self, place: [i32; 4]) {
+        let mut inner = self.lock();
+        if let Err(error) = inner.session.set_window_place(place) {
+            log::write(&self.log, &error);
+        }
+    }
+
     /// What to show over the game now.
     pub fn subtitle(&self) -> Subtitle {
         let inner = self.lock();

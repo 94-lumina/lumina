@@ -139,7 +139,7 @@ pub struct Profiles {
     default_region: Region,
     /// The file as read: "profiles", "videos" (the Python app's), "programs", "bubbles",
     /// "threads", "language", "translate", "overlay", "overlays", "speech", "styles", "names", "lowered",
-    /// "check_updates" and "beta_updates".
+    /// "check_updates", "beta_updates" and "window".
     file: Map<String, Value>,
     set_aside: Option<PathBuf>,
 }
@@ -482,6 +482,22 @@ impl Profiles {
         self.write()
     }
 
+    /// The main window's left, top, width and height, as Windows gave them.
+    pub fn window_place(&self) -> Option<[i32; 4]> {
+        let written = self.file.get("window")?.as_array()?;
+        let number = |value: &Value| value.as_i64().and_then(|it| i32::try_from(it).ok());
+        let [left, top, width, height] = written.as_slice() else {
+            return None;
+        };
+        let place = [number(left)?, number(top)?, number(width)?, number(height)?];
+        (place[2] > 0 && place[3] > 0).then_some(place)
+    }
+
+    pub fn set_window_place(&mut self, place: [i32; 4]) -> Result<()> {
+        self.file.insert("window".into(), json!(place));
+        self.write()
+    }
+
     fn section(&self, key: &str) -> Option<&Map<String, Value>> {
         self.file.get(key).and_then(Value::as_object)
     }
@@ -802,6 +818,21 @@ mod tests {
         overlay.translated = false;
         store.set_overlay(overlay).unwrap();
         assert!(open(&path).translate());
+    }
+
+    #[test]
+    fn the_main_windows_place_and_size_are_kept() {
+        let path = scratch("window");
+        let mut store = open(&path);
+        assert_eq!(store.window_place(), None);
+        store.set_window_place([-1200, 40, 440, 680]).unwrap();
+        assert_eq!(open(&path).window_place(), Some([-1200, 40, 440, 680]));
+        // Nonsense is as if there were none.
+        for written in ["[1, 2, 0, 5]", "[1, 2, 3]", "7", "[1, 2, 3, 99999999999]"] {
+            let file = format!(r#"{{"profiles": {{}}, "videos": {{}}, "window": {written}}}"#);
+            fs::write(&path, file).unwrap();
+            assert_eq!(open(&path).window_place(), None, "{written}");
+        }
     }
 
     #[test]

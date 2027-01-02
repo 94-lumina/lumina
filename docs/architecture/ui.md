@@ -99,6 +99,9 @@ has a button that copies its text.
     its speed, the fillers and the lowering of the other sound.
   - **Ứng dụng**: reading threads, the version and updates.
 - **Words not translated** and **fillers:** a list each, opened from the settings; back leads there.
+- **The main window opens where and as large as it was left** (`window` in `profiles.json`),
+  in the middle of the screen the first time. Noted when it closes, not while it is moved, and
+  given to Windows as a window placement, which brings back one whose monitor is gone.
 - **Areas:** in the main window the picture takes the room left, in its own shape, and
   nothing scrolls. In the popup they are drawn on the game (below).
 - **The window to read:** the field is one line, cut with "…" to the measured width

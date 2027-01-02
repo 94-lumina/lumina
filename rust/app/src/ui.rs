@@ -44,6 +44,8 @@ pub enum Message {
     Signal(Signal),
     View(window::Id, view::Message),
     MainOpened(window::Id),
+    /// The main window as Windows knows it.
+    MainHandle(window::Id, u64),
     PopupOpened(window::Id),
     /// The popup's window as Windows knows it.
     PopupHandle(window::Id, u64),
@@ -61,6 +63,8 @@ pub struct Ui {
     over: Option<(isize, Option<OverGame>)>,
     main: Option<(window::Id, View)>,
     popup: Option<(window::Id, View)>,
+    /// The main window as Windows knows it, once it has been told.
+    main_handle: Option<isize>,
     /// The popup's window as Windows knows it, once it has been told.
     popup_handle: Option<isize>,
     /// The popup was made small, for drawing on the game.
@@ -85,6 +89,9 @@ pub fn settings(size: Size) -> window::Settings {
 fn main_settings() -> window::Settings {
     window::Settings {
         min_size: Some(MAIN_SMALLEST),
+        // Where it is the first time. Shown once it has been put where it was left.
+        position: window::Position::Centered,
+        visible: false,
         ..settings(MAIN_SIZE)
     }
 }
@@ -113,6 +120,7 @@ impl Ui {
             over: None,
             main: None,
             popup: None,
+            main_handle: None,
             popup_handle: None,
             small: false,
             entered: None,
@@ -183,7 +191,10 @@ impl Ui {
             Message::Signal(signal) => self.signal(signal),
             Message::View(id, message) => self.act(id, message),
             Message::Escape(id) => self.act(id, view::Message::Escape),
-            Message::MainOpened(id) => window::gain_focus(id),
+            Message::MainOpened(id) => {
+                window::raw_id::<Message>(id).map(move |handle| Message::MainHandle(id, handle))
+            }
+            Message::MainHandle(id, handle) => self.show_main(id, handle),
             Message::PopupOpened(id) => {
                 window::raw_id::<Message>(id).map(move |handle| Message::PopupHandle(id, handle))
             }
@@ -193,7 +204,7 @@ impl Ui {
             Message::Focused(_) => Task::none(),
             Message::CloseRequested(id) if self.is_popup(id) => self.take(Input::Dismiss),
             // Closing the main window ends the app, with the bubble and tray.
-            Message::CloseRequested(id) if self.is_main(id) => iced::exit(),
+            Message::CloseRequested(id) if self.is_main(id) => self.end(),
             // Asked again of a popup that is already going.
             Message::CloseRequested(_) => Task::none(),
         }
@@ -227,11 +238,11 @@ impl Ui {
                 self.take(Input::Clicked)
             }
             Signal::FullScreen(full_screen) => self.full_screen(full_screen),
-            Signal::Quit => iced::exit(),
+            Signal::Quit => self.end(),
             Signal::Restart => {
                 let watched = self.app.watched().map(|(window, _)| window);
                 match restart::start(watched) {
-                    Ok(()) => iced::exit(),
+                    Ok(()) => self.end(),
                     // The new version is in place; it is the next start that runs it.
                     Err(error) => {
                         log::write(&paths::log(), &format!("updates: {error}"));
@@ -274,7 +285,7 @@ impl Ui {
                 let told = restart::arguments(std::process::id(), watched);
                 // Stays if the user did not allow it.
                 if lumina_overlay::reopen_as_administrator(&told) {
-                    iced::exit()
+                    self.end()
                 } else {
                     Task::none()
                 }
@@ -282,7 +293,7 @@ impl Ui {
             Some(Effect::Dismiss) => self.take(Input::Dismiss),
             Some(Effect::Drag) => window::drag(id),
             Some(Effect::OpenMain) => self.take(Input::Open),
-            Some(Effect::Quit) => iced::exit(),
+            Some(Effect::Quit) => self.end(),
             Some(Effect::Copy(text)) => iced::clipboard::write(text),
             None if naming => operation::focus(screens::NAME_FIELD),
             None => Task::none(),
@@ -335,10 +346,14 @@ impl Ui {
                 Task::none()
             }
             Action::DropBubble => Task::none(),
-            Action::CloseMain => match self.main.take() {
-                Some((id, _)) => window::close(id),
-                None => Task::none(),
-            },
+            Action::CloseMain => {
+                self.keep_place();
+                self.main_handle = None;
+                match self.main.take() {
+                    Some((id, _)) => window::close(id),
+                    None => Task::none(),
+                }
+            }
             Action::OpenMain => self.open_main(),
             Action::OpenPopup => self.open_popup(),
             Action::ClosePopup => match self.popup.take() {
@@ -483,7 +498,33 @@ impl Ui {
         }
         let (id, opened) = window::open(main_settings());
         self.main = Some((id, View::new(false, &self.app)));
+        self.main_handle = None;
         opened.map(Message::MainOpened)
+    }
+
+    fn show_main(&mut self, id: window::Id, handle: u64) -> Task<Message> {
+        // It may have been closed again meanwhile.
+        if !self.is_main(id) {
+            return Task::none();
+        }
+        self.main_handle = Some(handle as isize);
+        if let Some(place) = self.app.window_place() {
+            lumina_overlay::put(handle as isize, place);
+        }
+        window::set_mode(id, Shown::Windowed).chain(window::gain_focus(id))
+    }
+
+    /// Notes where the main window is, if it is up.
+    fn keep_place(&self) {
+        if let Some(place) = self.main_handle.and_then(lumina_overlay::placement) {
+            self.app.window_left(place);
+        }
+    }
+
+    /// Every way out of the program goes through here.
+    fn end(&self) -> Task<Message> {
+        self.keep_place();
+        iced::exit()
     }
 
     fn open_popup(&mut self) -> Task<Message> {

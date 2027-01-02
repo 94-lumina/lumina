@@ -74,6 +74,14 @@ impl Session {
         self.store.set_overlay(overlay).map_err(said)
     }
 
+    pub fn window_place(&self) -> Option<[i32; 4]> {
+        self.store.window_place()
+    }
+
+    pub fn set_window_place(&mut self, place: [i32; 4]) -> Result<()> {
+        self.store.set_window_place(place).map_err(said)
+    }
+
     pub fn translate(&self) -> bool {
         self.store.translate()
     }
