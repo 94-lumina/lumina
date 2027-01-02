@@ -11,6 +11,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import fetch_models
@@ -28,8 +29,6 @@ LIBRARIES = ("openvino.dll", "openvino_c.dll", "openvino_intel_cpu_plugin.dll",
 # The C++ runtime OpenVINO and ONNX Runtime need, which not every computer has.
 RUNTIME = ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 LICENCE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
-# Of the translation model's release; its terms go into NOTICE.txt.
-TRANSLATION = ("encoder_model.onnx", "decoder_model_merged.onnx", "spm.model")
 
 # For crates that publish no licence file.
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software
@@ -109,29 +108,34 @@ def installed(package):
 def package_files():
     """(where it is now, where it goes in the folder), but for NOTICE.txt."""
     engine = installed("openvino") / "libs"
-    detector = "ch_PP-OCRv5_det_mobile.onnx"
     system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
     return [
         (TARGET / "release" / "lumina.exe", "lumina.exe"),
-        (ROOT / "models" / detector, f"models/{detector}"),
-        *((ROOT / "models" / language.recognizer, f"models/{language.recognizer}")
-          for language in LANGUAGES.values()),
-        *((ROOT / "models" / "speech" / name, f"models/speech/{name}")
-          for name in fetch_models.voice_files()),
-        *((ROOT / "models" / "translation" / name, f"models/translation/{name}") for name in TRANSLATION),
+        (ROOT / "LICENSE", "LICENSE"),
+        (ROOT / "HUONG-DAN.txt", "HUONG-DAN.txt"),
         *((engine / name, f"openvino/{name}") for name in LIBRARIES),
         *((system / name, name) for name in RUNTIME),
         *((ROOT / "browser-extension" / name, f"browser-extension/{name}") for name in EXTENSION),
     ]
 
 
+# What lies in the built folder that the user made there, not the build.
+# The models are fetched there by the app (models.json).
+KEPT = ("data", "models")
+
+
 def gather(folder, files):
-    """Copy the files into a fresh `folder`; nothing is touched if one is missing."""
+    """Copy the files into `folder`, emptied of all but `KEPT`; nothing is touched if one is missing."""
     missing = [str(source) for source, _ in files if not source.is_file()]
     if missing:
         sys.exit("missing:\n  " + "\n  ".join(missing))
-    if folder.exists():
-        shutil.rmtree(folder)
+    for old in folder.iterdir() if folder.exists() else ():
+        if old.name in KEPT:
+            continue
+        if old.is_dir():
+            shutil.rmtree(old)
+        else:
+            old.unlink()
     for source, destination in files:
         target = folder / destination
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -274,6 +278,17 @@ def build():
          "--target-dir", str(TARGET)], cwd=RUST, env=environment, check=True)
 
 
+def pack(folder):
+    """The zip of `folder` beside it, without what is kept there."""
+    archive = folder.parent / f"{folder.name}.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as made:
+        for path in sorted(folder.rglob("*")):
+            inside = path.relative_to(folder)
+            if path.is_file() and inside.parts[0] not in KEPT:
+                made.write(path, f"{folder.name}/{inside.as_posix()}")
+    return archive
+
+
 def main():
     out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist"
     build()
@@ -284,9 +299,9 @@ def main():
     folder = out / NAME
     gather(folder, package_files())
     (folder / "NOTICE.txt").write_text(notice(parts()), encoding="utf-8")
-    shutil.make_archive(str(folder), "zip", out, NAME)
-    size = sum(path.stat().st_size for path in folder.rglob("*") if path.is_file())
-    print(f"built {folder} ({size / 1e6:.0f} MB) and {folder}.zip")
+    archive = pack(folder)
+    size = sum(source.stat().st_size for source, _ in package_files())
+    print(f"built {folder} ({size / 1e6:.0f} MB) and {archive}")
 
 
 if __name__ == "__main__":

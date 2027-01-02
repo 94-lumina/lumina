@@ -17,6 +17,7 @@ Status: index.
 - [sources.md](sources.md): where subtitles come from: a game's screen, YouTube and later feeds.
 - [video-subtitles.md](video-subtitles.md): the Vietnamese drawn over a video's picture.
 - [packaging.md](packaging.md): the Rust app as a folder that runs elsewhere.
+- [downloads.md](downloads.md): the models the app fetches, and the app updating itself.
 - [training.md](training.md): the trained recognizer, how to reproduce it and its limits.
 - [system.md](system.md): accuracy pipeline, measured results, open items and verification.
 

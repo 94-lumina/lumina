@@ -1930,6 +1930,7 @@ dependencies = [
  "lumina-core",
  "lumina-duck",
  "lumina-feed",
+ "lumina-fetch",
  "lumina-overlay",
  "lumina-speech",
  "lumina-translate",
@@ -1979,6 +1980,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tungstenite",
+]
+
+[[package]]
+name = "lumina-fetch"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.27",
+ "ureq",
 ]
 
 [[package]]

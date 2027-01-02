@@ -22,6 +22,7 @@ For the app described in [desktop](desktop.md).
       onnx/                 lumina-onnx: ONNX Runtime for the two above
       duck/                 lumina-duck: lowering the game's sound while a line is read
       feed/                 lumina-feed: the local server feeds of subtitles connect to
+      fetch/                lumina-fetch: fetching the models a list names, checked by their sums
       py/                   lumina-py: binding for bench/ and training/
       app/                  the program: interface in iced (see ui.md); no reading logic
       vendor/               a crate of others with a fix of ours
@@ -35,6 +36,7 @@ For the app described in [desktop](desktop.md).
                  app -> translate -> onnx
                  app -> duck
                  app -> feed
+                 app -> fetch
           py ----------> core
 
 - `core` uses no Windows API, no interface library and no screen: it takes pictures through a

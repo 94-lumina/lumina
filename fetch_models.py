@@ -11,6 +11,7 @@ A file that is already there is left alone, so that a model trained here is not 
 import argparse
 import hashlib
 import io
+import json
 import sys
 import tempfile
 import urllib.request
@@ -201,10 +202,31 @@ def fetch_packages(folder, packages=PACKAGES, replace=False):
                 (folder / name).write_bytes(taken)
 
 
+def listed():
+    """The files the app fetches, as models.json names them."""
+    return json.loads((ROOT / "models.json").read_text(encoding="utf-8"))["files"]
+
+
+def stage(folder, files, models=MODELS):
+    """Gather what a release of the models is made of; only the listed files are taken."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        content = (models / file["path"]).read_bytes()
+        if checksum(content) != file["sha256"]:
+            raise ValueError(f"{file['path']}: not the file models.json names")
+        (folder / file["asset"]).write_bytes(content)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Download the models.")
     parser.add_argument("--replace", action="store_true", help="overwrite models that differ")
-    replace = parser.parse_args(argv).replace
+    parser.add_argument("--stage", type=Path, metavar="FOLDER",
+                        help="only gather the files of a release of the models into FOLDER")
+    options = parser.parse_args(argv)
+    if options.stage:
+        stage(options.stage, listed())
+        return
+    replace = options.replace
     fetch(MODELS, replace=replace)
     fetch_packages(VOICE, replace=replace)
     fetch_packages(TRANSLATED, TRANSLATION, replace=replace)

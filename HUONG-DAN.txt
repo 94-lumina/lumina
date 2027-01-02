@@ -1,0 +1,31 @@
+LUMINA - HƯỚNG DẪN NHANH
+
+ĐỌC PHỤ ĐỀ TRONG GAME
+1. Giải nén vào một thư mục cố định, rồi mở lumina.exe.
+   Lần đầu Windows có thể cảnh báo vì file chưa được ký: bấm "More info", rồi "Run anyway".
+2. Lần đầu, bấm "Tải" để tải model (khoảng 200 MB, cần mạng). Tải xong Lumina tự mở lại.
+3. Chọn cửa sổ game, sau đó bấm "Hiện trong game".
+4. Game cần chạy ở chế độ borderless hoặc windowed.
+
+Cài đặt, result.txt và nhật ký nằm trong thư mục data cạnh lumina.exe. Muốn giữ chúng khi
+chuyển chỗ thì chép cả thư mục đó. Đừng đặt Lumina trong Program Files (không ghi được).
+
+ĐỌC VÀ HIỆN PHỤ ĐỀ CHO VIDEO YOUTUBE
+Video cần có phụ đề (do người làm hoặc tự động).
+1. Mở Edge, vào edge://extensions và bật "Developer mode" (Chế độ nhà phát triển).
+2. Bấm "Load unpacked" (Tải tiện ích đã giải nén), chọn thư mục browser-extension
+   nằm trong thư mục Lumina.
+3. Mở lumina.exe, rồi mở (hoặc tải lại) một video YouTube.
+4. Bấm nút "Lu" trên video. Bật "Đọc tiếng Việt" để nghe, chọn "Phụ đề" để xem.
+
+Chrome và các trình duyệt Chromium khác có thể làm tương tự (chrome://extensions),
+nhưng mới chỉ thử trên Edge.
+
+Không xoá hay chuyển thư mục Lumina sau khi đã nạp tiện ích. Nếu chuyển, gỡ tiện ích
+rồi nạp lại từ thư mục mới.
+
+SAU KHI CẬP NHẬT LUMINA
+Vào edge://extensions, bấm "Reload" (Tải lại) ở tiện ích Lumina, rồi tải lại trang video.
+
+BẢN MỚI VÀ MÃ NGUỒN
+https://github.com/94-lumina/lumina

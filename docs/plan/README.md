@@ -32,6 +32,7 @@ Fixes, UI adjustments and follow-ups get no row; how they behave goes to the mod
 | Settings screen, a speed for each voice, the areas screen | done 2027-01-01, see [ui](../architecture/ui.md) |
 | English subtitles translated into Vietnamese | done 2027-01-02, see [translation](../architecture/translation.md) |
 | Sources of subtitles, YouTube in the browser read aloud | done 2027-01-02, see [sources](../architecture/sources.md) |
+| Models fetched by the app, the app updating itself, then release `v0.1.0` | doing: models fetched by the app is built; their release, updating and `v0.1.0` are left ([design](../architecture/downloads.md)) |
 
 ## Open items
 

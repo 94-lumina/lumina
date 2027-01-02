@@ -40,3 +40,8 @@ history). Nothing here binds the owner: a new request overrides it.
 - 2027-01-02: a video is read beside the game, switched on on its own page, not chosen in the
   app in the game's place; when both have a line the game's goes next, the video neither paused
   nor talked over. Decided by the owner ([sources](architecture/sources.md)).
+- 2027-01-02: the package carries no models: the app fetches them, pinned by its own version,
+  so that an update is small. A full offline zip is not made for now. Agreed by the owner
+  ([downloads](architecture/downloads.md)).
+- 2027-01-02: the user's files and the models lie beside the exe, not in the user's profile:
+  the app is one folder to carry or delete. Decided by the owner.

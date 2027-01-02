@@ -6,6 +6,7 @@
 
 mod backend;
 mod entry;
+mod fetching;
 mod history;
 mod log;
 mod mode;
@@ -92,15 +93,6 @@ fn main() {
 
 fn start() -> Result<(), Box<dyn std::error::Error>> {
     let files = paths::files();
-    let missing = files.missing();
-    if !missing.is_empty() {
-        let names: Vec<String> = missing.iter().map(|p| p.display().to_string()).collect();
-        return Err(format!(
-            "Thiếu file, hãy giải nén lại cả thư mục:\n{}",
-            names.join("\n")
-        )
-        .into());
-    }
     paths::prepare_engine(&files.libraries);
     let restart = restart::parse(std::env::args().skip(1));
     if let Some(closing) = restart.after {
@@ -115,6 +107,23 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     });
     if !first {
         return Ok(());
+    }
+    // A package comes without its models: they are fetched first, and the app starts again.
+    if cfg!(feature = "packaged") {
+        let list = fetching::list()?;
+        if !list.missing(files.folder()).is_empty() {
+            return fetching::run(list, files.folder())
+                .map_err(|error| format!("Không mở được cửa sổ: {error}").into());
+        }
+    }
+    let missing = files.missing();
+    if !missing.is_empty() {
+        let names: Vec<String> = missing.iter().map(|p| p.display().to_string()).collect();
+        return Err(format!(
+            "Thiếu file, hãy giải nén lại cả thư mục:\n{}",
+            names.join("\n")
+        )
+        .into());
     }
     // After the check for a running app: opening empties result.txt.
     let (voice, lines) = std::sync::mpsc::channel();

@@ -1,0 +1,18 @@
+{
+  "release": "https://github.com/94-lumina/lumina/releases/download/models-v3",
+  "files": [
+    {"asset": "ch_PP-OCRv5_det_mobile.onnx", "path": "ch_PP-OCRv5_det_mobile.onnx", "size": 4819576, "sha256": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae"},
+    {"asset": "subtitle_rec_en.onnx", "path": "subtitle_rec_en.onnx", "size": 7872351, "sha256": "440f9dd85d8a4b76148259a47e7736017fb8b030957f1dbb2e242757cf7a9e3a"},
+    {"asset": "subtitle_rec_vi.onnx", "path": "subtitle_rec_vi.onnx", "size": 8054294, "sha256": "b672a03352ec1335d04210b5ca7b9171857fc5d98affe30eed2b39d6a4dbf007"},
+    {"asset": "model.onnx", "path": "speech/model.onnx", "size": 3795097, "sha256": "69119ce98eae8be47f1c277fe213fd075446a73ae2b130e819cb62026ebdd533"},
+    {"asset": "vocab.json", "path": "speech/vocab.json", "size": 1183, "sha256": "a041d4cd624bff7a5b3c52ae455338315d5be087fa65c9ab371f5b1be060f46a"},
+    {"asset": "sea_g2p.bin", "path": "speech/sea_g2p.bin", "size": 50090973, "sha256": "707c1d8952c41ac6e1d89d2d246a4cf4de8cf7649d74aecb1493c52a5168a498"},
+    {"asset": "vm_adam.bin", "path": "speech/vm_adam.bin", "size": 896, "sha256": "3261f026908f3de2c0a410beda225be814782c8c2b5c4252c4227f3998145d58"},
+    {"asset": "vf_mai_anh.bin", "path": "speech/vf_mai_anh.bin", "size": 896, "sha256": "b5290e7e23a2034eae835af5156adc2523e4d69b86ce1417128013716bdf97cb"},
+    {"asset": "vm_duc_tri.bin", "path": "speech/vm_duc_tri.bin", "size": 896, "sha256": "002a4a9234ed51b45974249f6734423c7ed36d9982d78cba4c7365e608bf44ba"},
+    {"asset": "vf_kim_thanh.bin", "path": "speech/vf_kim_thanh.bin", "size": 896, "sha256": "fa6814d70f24b818c2a7c21413d4f0e5c724fc62a5f5bb4c43afc713a96e1bf7"},
+    {"asset": "encoder_model.onnx", "path": "translation/encoder_model.onnx", "size": 60827482, "sha256": "690d5c48417c328163adad4e98ad363e8d2be33bd2301c50c2c61a11fda5d621"},
+    {"asset": "decoder_model_merged.onnx", "path": "translation/decoder_model_merged.onnx", "size": 68639591, "sha256": "adb685de8074d97cc332f93469425b2d8db8ddae2c0053cc2bdd44f1837e05a2"},
+    {"asset": "spm.model", "path": "translation/spm.model", "size": 557732, "sha256": "b77fdb15cd7ab061ab957e3ce41ea2a58b7136efe7c0d65194c5f7464920be2b"}
+  ]
+}

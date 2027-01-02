@@ -98,7 +98,10 @@
       const tops = [0];
       for (let top = step; top + high <= area; top += step) tops.push(top);
       const free = tops.filter((top) => roomAt(top) > GAP);
-      if (free.length) return free[Math.floor(Math.random() * free.length)];
+      // Of those, the ones that do not split what is left into pieces too small for another.
+      const roomy = free.filter((top) => top >= high || top + 2 * high + step <= area);
+      const chosen = roomy.length ? roomy : free;
+      if (chosen.length) return chosen[Math.floor(Math.random() * chosen.length)];
       // None is clear: where the block in the way has come furthest.
       return tops.reduce((best, top) => (roomAt(top) > roomAt(best) ? top : best));
     };

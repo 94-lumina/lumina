@@ -18,10 +18,15 @@ pub const LIBRARIES: [&str; 5] = [
     "tbb12.dll",
 ];
 
-/// The user's folder; the name is that of the earlier app, so that profiles stay.
+/// The folder the program lies in.
+fn program_folder() -> PathBuf {
+    let program = env::current_exe().unwrap_or_default();
+    program.parent().unwrap_or(Path::new("")).to_path_buf()
+}
+
+/// The user's files travel with the program; a build of the package leaves them alone.
 fn user_folder() -> PathBuf {
-    let home = env::var_os("USERPROFILE").unwrap_or_default();
-    PathBuf::from(home).join("SubtitleReader")
+    program_folder().join("data")
 }
 
 pub fn profiles() -> PathBuf {
@@ -46,6 +51,11 @@ pub struct Files {
 const DETECTOR: &str = "ch_PP-OCRv5_det_mobile.onnx";
 
 impl Files {
+    /// Where the models lie.
+    pub fn folder(&self) -> &Path {
+        &self.models
+    }
+
     pub fn models(&self, language: Language) -> Models {
         Models {
             detector: self.models.join(DETECTOR),
@@ -87,8 +97,7 @@ fn beside(folder: &Path) -> Files {
 /// A package looks beside itself only, so that a file left out of it is noticed.
 #[cfg(feature = "packaged")]
 pub fn files() -> Files {
-    let program = env::current_exe().unwrap_or_default();
-    beside(program.parent().unwrap_or(Path::new("")))
+    beside(&program_folder())
 }
 
 /// The repository this was built from.
@@ -147,6 +156,18 @@ mod tests {
             assert!(path.starts_with("C:/unzipped/models"), "{path:?}");
         }
         assert_eq!(files.libraries, Path::new("C:/unzipped/openvino"));
+    }
+
+    #[test]
+    fn the_users_files_are_kept_in_a_folder_beside_the_program() {
+        let data = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("data");
+        for path in [profiles(), results(), log()] {
+            assert_eq!(path.parent(), Some(data.as_path()));
+        }
     }
 
     #[test]

@@ -1,6 +1,8 @@
 """build_package.py: what goes into the folder the Rust app is given out as."""
+import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import build_package
+import fetch_models
 from languages import LANGUAGES  # noqa: E402
 
 
@@ -26,24 +29,57 @@ def test_files_are_copied_to_their_places_and_old_ones_go(tmp_path):
     source.write_bytes(b"abc")
     folder = tmp_path / "Lumina"
     (folder / "old").mkdir(parents=True)
-    build_package.gather(folder, [(source, "models/model.onnx")])
-    assert (folder / "models" / "model.onnx").read_bytes() == b"abc"
+    build_package.gather(folder, [(source, "openvino/model.dll")])
+    assert (folder / "openvino" / "model.dll").read_bytes() == b"abc"
     assert not (folder / "old").exists()
 
 
-def test_the_package_has_the_files_the_app_looks_for():
+def test_the_package_has_the_files_the_app_looks_for_and_the_list_names_its_models():
     paths = (ROOT / "rust" / "app" / "src" / "paths.rs").read_text(encoding="utf-8")
     listed = paths.split("pub const LIBRARIES")[1].split("];")[0]
-    looked_for = {f"openvino/{name}" for name in re.findall(r'"([^"]+\.dll)"', listed)}
+    libraries = {f"openvino/{name}" for name in re.findall(r'"([^"]+\.dll)"', listed)}
+    placed = {destination for _, destination in build_package.package_files()}
+    assert len(libraries) == 5 and libraries <= placed
+    assert {"lumina.exe", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"} <= placed
     detector = re.search(r'const DETECTOR: &str = "([^"]+)"', paths)[1]
     recognizers = [language.recognizer for language in LANGUAGES.values()]
-    looked_for |= {f"models/{name}" for name in (detector, *recognizers)}
-    placed = {destination for _, destination in build_package.package_files()}
-    assert len(looked_for) == 8 and looked_for <= placed
-    assert {"lumina.exe", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"} <= placed
-    voice = {"model.onnx", "vocab.json", "sea_g2p.bin", "vm_adam.bin", "vf_mai_anh.bin",
-             "vm_duc_tri.bin", "vf_kim_thanh.bin"}
-    assert {f"models/speech/{name}" for name in voice} <= placed
+    voice = ("model.onnx", "vocab.json", "sea_g2p.bin", "vm_adam.bin", "vf_mai_anh.bin",
+             "vm_duc_tri.bin", "vf_kim_thanh.bin")
+    translation = ("encoder_model.onnx", "decoder_model_merged.onnx", "spm.model")
+    looked_for = {detector, *recognizers, *(f"speech/{name}" for name in voice),
+                  *(f"translation/{name}" for name in translation)}
+    assert {file["path"] for file in model_list()["files"]} == looked_for
+    assert not [name for name in placed if name.startswith("models/")]
+
+
+def model_list():
+    return json.loads((ROOT / "models.json").read_text(encoding="utf-8"))
+
+
+def test_the_list_has_the_sums_the_models_were_fetched_with():
+    pinned = dict(fetch_models.SHA256)
+    for folder, packages in (("speech", fetch_models.PACKAGES), ("translation", fetch_models.TRANSLATION)):
+        for _, files in packages.values():
+            pinned.update({f"{folder}/{name}": sha256 for name, sha256, _ in files.values()})
+    listed = model_list()
+    assert listed["release"].startswith("https://github.com/94-lumina/lumina/releases/download/models-v")
+    for file in listed["files"]:
+        assert file["sha256"] == pinned[file["path"]], file["path"]
+        assert file["asset"] == file["path"].rsplit("/", 1)[-1] and file["size"] > 0
+    assets = [file["asset"] for file in listed["files"]]
+    assert len(set(assets)) == len(assets), "a release has no folders"
+
+
+def test_the_release_of_the_models_is_gathered_only_from_the_listed_files(tmp_path):
+    (tmp_path / "models" / "speech").mkdir(parents=True)
+    (tmp_path / "models" / "speech" / "a.bin").write_bytes(b"abc")
+    entry = {"asset": "a.bin", "path": "speech/a.bin", "size": 3,
+             "sha256": fetch_models.checksum(b"abc")}
+    fetch_models.stage(tmp_path / "out", [entry], tmp_path / "models")
+    assert (tmp_path / "out" / "a.bin").read_bytes() == b"abc"
+    (tmp_path / "models" / "speech" / "a.bin").write_bytes(b"abd")
+    with pytest.raises(ValueError, match="a.bin"):
+        fetch_models.stage(tmp_path / "again", [entry], tmp_path / "models")
 
 
 def test_the_package_carries_the_whole_browser_extension_but_its_tests():
@@ -53,6 +89,28 @@ def test_the_package_carries_the_whole_browser_extension_but_its_tests():
     placed = {destination for _, destination in build_package.package_files()
               if destination.startswith("browser-extension/")}
     assert "browser-extension/manifest.json" in wanted and placed == wanted
+
+
+def test_what_the_user_made_beside_the_program_outlives_a_build_and_stays_out_of_the_zip(tmp_path):
+    source = tmp_path / "program"
+    source.write_bytes(b"new")
+    folder = tmp_path / "out" / "Lumina"
+    (folder / "data").mkdir(parents=True)
+    (folder / "data" / "profiles.json").write_text("mine")
+    (folder / "models").mkdir()
+    (folder / "models" / "fetched.onnx").write_bytes(b"m")
+    (folder / "old.dll").write_bytes(b"x")
+    build_package.gather(folder, [(source, "lumina.exe")])
+    assert (folder / "data" / "profiles.json").read_text() == "mine"
+    assert (folder / "models" / "fetched.onnx").read_bytes() == b"m"
+    assert not (folder / "old.dll").exists()
+    with zipfile.ZipFile(build_package.pack(folder)) as archive:
+        assert archive.namelist() == ["Lumina/lumina.exe"]
+
+
+def test_the_package_carries_its_licence_and_a_guide_for_its_user():
+    placed = {destination for _, destination in build_package.package_files()}
+    assert {"LICENSE", "HUONG-DAN.txt"} <= placed
 
 
 def test_the_app_and_the_tools_know_the_same_languages():

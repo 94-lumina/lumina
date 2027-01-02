@@ -72,7 +72,7 @@ pub struct Ui {
     told: Option<(Subtitle, Option<isize>, bool, Option<Drawing>)>,
 }
 
-fn settings(size: Size) -> window::Settings {
+pub fn settings(size: Size) -> window::Settings {
     window::Settings {
         size,
         // Closing is decided here, not by the window.

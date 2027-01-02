@@ -20,7 +20,7 @@ in `models/`. Licence text: [LICENSE-Apache-2.0.txt](LICENSE-Apache-2.0.txt).
 License 2.0, with copies of its reading rules and, in `data/frontend.json`, tables exported from
 it: see [its notice](rust/speech/NOTICE).
 
-`fetch_models.py` puts these into `models/speech/`; the package carries them.
+`fetch_models.py` puts these into `models/speech/`; the app fetches them at its first start.
 
 | Files | From | Terms |
 |---|---|---|
@@ -33,8 +33,8 @@ The program also has [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.
 ## Translation
 
 `fetch_models.py` takes [lumina-en2vi](https://github.com/94-lumina/lumina-en2vi) 0.1.2, Apache
-License 2.0, from its own releases into `models/translation/`; the package carries it with its
-notice, which credits the training data. `rust/translate` is a port of the text handling of its
+License 2.0, from its own releases into `models/translation/`; the app fetches it at its first
+start, and the package carries its notice, which credits the training data. `rust/translate` is a port of the text handling of its
 `standalone.py`.
 
 ## Word list

@@ -99,11 +99,8 @@ def test_the_voice_has_every_file_the_app_loads():
     assert len(voices) == 4 and set(fetch_models.voice_files()) == wanted
 
 
-def test_every_model_the_package_takes_is_listed():
-    import build_package
-
-    taken = {Path(source).name for source, _ in build_package.package_files()
-             if str(source).endswith(".onnx")}
+def test_every_model_the_app_fetches_is_pinned():
+    taken = {file["asset"] for file in fetch_models.listed() if file["asset"].endswith(".onnx")}
     translation = {name for _, files in fetch_models.TRANSLATION.values() for name, _, _ in files.values()}
     ours = {name for name in translation if name.endswith(".onnx")}
     assert taken and taken == set(fetch_models.SHA256) | {"model.onnx"} | ours

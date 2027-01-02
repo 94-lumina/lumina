@@ -5,9 +5,11 @@ window and shows each subtitle once. PP-OCR models on OpenVINO, CPU only, Window
 an iced interface. English subtitles can be translated into Vietnamese
 ([lumina-en2vi](https://github.com/94-lumina/lumina-en2vi)), and Vietnamese lines read aloud (ViVut).
 
-- Use: unzip the package and start `lumina.exe`. Choose the game's window, then press
+- Use: download `Lumina.zip` from [Releases](https://github.com/94-lumina/lumina/releases),
+  unzip it and start `lumina.exe`. Choose the game's window, then press
   "Hiện trong game": the app becomes a small button over the game.
   It needs the game in borderless or windowed mode.
+- The first start fetches the models, about 200 MB, into `models\` beside the program.
 - From a clone, first get the models: `python fetch_models.py`.
 - Develop, test, package: [docs/ops/setup.md](docs/ops/setup.md).
 - How it works: [docs/README.md](docs/README.md).

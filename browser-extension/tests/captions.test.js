@@ -10,7 +10,7 @@ const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "..", "sites", "captions.js"), "utf8");
 
 /** captions.js on a player 800 wide and 450 high; a letter is 10 wide, a line 30 high. */
-const load = (mode = "below") => {
+const load = (mode = "below", random = 0.5) => {
   const flying = [];
   const element = (tag) => ({
     tag,
@@ -55,7 +55,9 @@ const load = (mode = "below") => {
       toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
     },
   });
-  const context = { document: { createElement: element, head: element("head") }, Math };
+  // Chance is the test's to set: a height is chosen by it.
+  const chance = Object.assign(Object.create(Math), { random: () => random });
+  const context = { document: { createElement: element, head: element("head") }, Math: chance };
   vm.runInNewContext(source, context);
   const captions = context.LuminaCaptions(player);
   const look = { mode, size: "medium", background: "dim", colour: "white" };
@@ -132,8 +134,10 @@ test("flying follows the video: pause, rate, a move", () => {
   assert.equal(world.flying.length, 2, "and it flies anew when come to again");
 });
 
-test("a long sentence flies whole, over several lines, and others keep clear of it", () => {
-  const world = load("fly");
+test("long sentences fly whole, over several lines, clear of each other", () => {
+  // Whatever chance says.
+  for (const random of [0, 0.25, 0.5, 0.75, 0.999]) {
+  const world = load("fly", random);
   const long = "mot hai ba bon nam ".repeat(6).trim();
   world.captions.add([line(10, 16, long), line(10.5, 16, long), line(11, 16, "ngan")]);
   world.at(10.1);
@@ -150,12 +154,13 @@ test("a long sentence flies whole, over several lines, and others keep clear of 
     const top = parseFloat(flight.top);
     return [top, top + high[i]];
   });
-  for (const [i, [top, bottom]] of spans.entries()) {
+  for (const [top, bottom] of spans) {
     assert.ok(top >= 0 && bottom <= 300, "the upper two thirds");
-    for (const [otherTop, otherBottom] of spans.slice(i + 1)) {
-      assert.ok(bottom <= otherTop || otherBottom <= top, JSON.stringify(spans));
-    }
   }
+  // Two of that height fit; a third beside them may find only pieces too small for it.
+  const [[top, bottom], [otherTop, otherBottom]] = spans;
+  assert.ok(bottom <= otherTop || otherBottom <= top, JSON.stringify(spans));
+}
 });
 
 test("YouTube's captions are put out of sight only while there is something in their place", () => {

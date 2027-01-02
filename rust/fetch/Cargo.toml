@@ -1,0 +1,16 @@
+[package]
+name = "lumina-fetch"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+# Over Windows' own TLS and its certificates.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[lints]
+workspace = true

@@ -76,7 +76,7 @@ time in the detector and the recognizer (`app/src/stats.rs`), to see where to sa
   returns, `report` becomes signals to it. No reading logic here.
 - The interface is in iced, its parts in [ui](ui.md). It can list windows, watch one, pause,
   take a picture, set areas, choose, make and delete profiles, and clear the history.
-- History and measurements are those of the Python app; `result.txt` is written in `%USERPROFILE%\SubtitleReader\`.
+- History and measurements are those of the Python app; `result.txt` is written in `data\` beside the exe.
 
 ## Order
 

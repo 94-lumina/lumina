@@ -7,7 +7,8 @@ Status: done 2026-12-29; tried and accepted by the owner.
 The app runs on a Windows computer that has no Python, Rust or Node: unzip, start
 `lumina.exe`. Today it takes its models and OpenVINO from the repository.
 
-**Not now:** an installer, code signing, updates, removing the Python app.
+**Not now:** an installer, code signing. Models leaving the zip and updates are designed in
+[downloads.md](downloads.md).
 
 ## Approaches
 
@@ -24,33 +25,34 @@ The owner chose the first, and to remove the Python app only after using the pac
     dist\Lumina\
       lumina.exe
       msvcp140.dll  msvcp140_1.dll  vcruntime140.dll  vcruntime140_1.dll
-      models\    ch_PP-OCRv5_det_mobile.onnx  subtitle_rec_en.onnx  subtitle_rec_vi.onnx
-      models\speech\  the voice's files (see speech.md)
-      models\translation\  the translation model (see translation.md)
       openvino\  openvino.dll  openvino_c.dll  openvino_intel_cpu_plugin.dll
                  openvino_onnx_frontend.dll  tbb12.dll
-      NOTICE.txt
+      browser-extension\  loaded unpacked in the browser (see video-subtitles.md)
+      LICENSE  NOTICE.txt
+      HUONG-DAN.txt  the user's guide, in Vietnamese; kept in the repository's root
 
-and `dist\Lumina.zip` of it. About 320 MB, 175 MB zipped, of which the translation model is
-about 130 MB, 100 MB zipped.
+and `dist\Lumina.zip` of it: about 110 MB, 35 MB zipped. The models (`models\`, about 200 MB)
+are fetched by the app at its first start ([downloads.md](downloads.md)).
 
 ## Parts
 
 - **Build:** `.venv\Scripts\python.exe build_package.py [folder]` builds the exe,
-  copies the files and zips. A missing input stops it, naming the file.
+  copies the files and zips, without the models. A missing input stops it, naming the file.
 - **Paths** (`rust/app/src/paths.rs`): a cargo feature `packaged` takes models and OpenVINO
   from the folder of the exe and has no way back to the repository, so a file left out shows
   on the build machine too. Without it, as today.
 - **No build-machine paths in the exe:** the package build remaps them; today the exe
   holds the user's folder name.
-- **Failures are seen:** errors go to `%USERPROFILE%\SubtitleReader\app.log`. A start that
+- **Failures are seen:** errors go to `data\app.log`. A start that
   fails (missing file, unreadable profiles) also shows a message box; the call
   lives in `capture`, the only crate with `unsafe`. A reader thread that panics is logged and
   shown in the window.
 - **NOTICE.txt:** OpenVINO, oneTBB, PaddleOCR models and OpenCV (rectangle code) under
   Apache-2.0 with its text; ViVut, the sea-g2p dictionary, ONNX Runtime and QuickJS; the translation model; the Rust crates built in (the patched one too), with their licences; the
   Microsoft C++ runtime.
-- `%USERPROFILE%\SubtitleReader\` stays, so profiles carry over from the Python app.
+- `data\` beside the exe holds the user's files (settings, `result.txt`, log). A build leaves
+  it and keeps it out of the zip. A folder that cannot be written, as under Program Files,
+  will not do.
 
 ## Before it is zipped
 

@@ -49,7 +49,7 @@ was taken.
 
 ## Profiles (builder's call)
 
-Same file, `%USERPROFILE%\SubtitleReader\profiles.json`. Named profiles are kept; a window's
+Same file, `data\profiles.json` beside the exe. Named profiles are kept; a window's
 profile is remembered by program name under a new key, `programs`. The `videos` key is
 written back untouched. A damaged file is set aside, not overwritten.
 

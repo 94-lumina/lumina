@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "capture", "overlay", "speech", "onnx", "translate", "duck", "feed", "py", "app"]
+members = ["core", "capture", "overlay", "speech", "onnx", "translate", "duck", "feed", "fetch", "py", "app"]
 resolver = "2"
 # A crate from crates.io with a fix of ours: not ours to lint or test.
 exclude = ["vendor"]

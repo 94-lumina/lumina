@@ -15,7 +15,8 @@ model into `models/translation/` from its own release, and leaves alone any trai
     cargo run --release -p lumina-app
 
 The app writes `result.txt` (overwritten at each start), `app.log` and `profiles.json` in
-`%USERPROFILE%\SubtitleReader\`.
+`data\` beside the exe (for `cargo run`, in
+`rust/target/`).
 
 ## The browser extension
 
@@ -33,6 +34,7 @@ Then switch reading on with Lumina's button on the video. Its tests:
 | `cargo test -p lumina-app -- --ignored` | `rust/` | pictures of the screens, into `LUMINA_SHOTS`; plays a spoken line |
 | `cargo test --release -p lumina-speech -- --ignored` | `rust/` | the voice, against the files in `models/speech/` |
 | `cargo test --release -p lumina-translate -- --ignored` | `rust/` | translation, against its release's cases |
+| `cargo test -p lumina-fetch -- --ignored` | `rust/` | all of `models.json` from its release (about 200 MB) |
 | `pytest` | root | quick Python tests |
 | `pytest -m ""` | root | also the binding, the reader and the generator; a few minutes |
 | `pytest training -m ""` | root, in `train_env/venv` | training tools; a few minutes |
@@ -56,20 +58,25 @@ Vietnamese: `bench.full` and `bench.score` take `--language vi`. The long accept
 ## Release the models
 
 Only when the owner asks. A release is never overwritten; the next one is `models-v<n>`.
+The app fetches every file of its models from it ([downloads](../architecture/downloads.md)).
 
-1. Put the models in `models/`, then update `RELEASE` and `SHA256` in `fetch_models.py`,
-   `NOTICE.md` and the figures in [training](../architecture/training.md).
-2. Run the tests above and `bench.full` for each new recognizer; commit and push.
-3. Attach the three models, `LICENSE-Apache-2.0.txt` and `NOTICE.md`. Title: `Models v<n>`.
-4. Download into an empty folder with `fetch_models.fetch` to check the sums.
+1. Put the models in `models/`, then update the sums in `fetch_models.py`, `models.json`
+   (release, sizes, sums), `NOTICE.md` and the figures in
+   [training](../architecture/training.md).
+2. Run the tests above and `bench.full` for each new recognizer; commit.
+3. `python fetch_models.py --stage dist/models-v<n>`. Attach everything in that folder, with
+   `LICENSE-Apache-2.0.txt` and `NOTICE.md`, and the licence and notice files of the voice
+   and the translation model. Title: `Models v<n>`. Do not mark it as the latest release.
+4. Start a clean package and let it fetch them.
 
 Every description has this shape; only the "Changes" sentence differs:
 
-    The models `fetch_models.py` downloads: PP-OCRv5 text detector, English and Vietnamese subtitle recognizers.
+    The models Lumina and `fetch_models.py` use: PP-OCRv5 text detector, English and Vietnamese
+    subtitle recognizers, the ViVut voice and the lumina-en2vi translation model.
 
     Changes: <what differs from the release before>.
 
-    They are under the Apache License 2.0; see NOTICE.md for their sources and the changes made.
+    Each is under its own licence; see the attached licences and NOTICE.md.
 
 ## Try the capture on a window
 
@@ -86,5 +93,6 @@ the processor time used.
     .venv\Scripts\python.exe build_package.py
 
 Builds the exe and gathers `dist\Lumina\` and `dist\Lumina.zip` (see
-[packaging](../architecture/packaging.md)). `build_package.py dist\next` builds elsewhere,
+[packaging](../architecture/packaging.md)). A build leaves `data\` there alone
+and keeps it out of the zip. `build_package.py dist\next` builds elsewhere,
 for when the app is running from `dist`.
