@@ -3,7 +3,8 @@
 Usage: .venv\\Scripts\\python.exe build_package.py [folder to build into, default dist]
        .venv\\Scripts\\python.exe build_package.py --check-tag vX.Y.Z
 
-Result: <folder>\\Lumina (copy it as one) and <folder>\\Lumina.zip.
+Result: <folder>\\Lumina (copy it as one), <folder>\\Lumina.zip, and for the browser's store
+<folder>\\lumina-extension-store.zip.
 """
 import importlib.util
 import json
@@ -291,6 +292,22 @@ def pack(folder):
     return archive
 
 
+def store_zip(out):
+    """The extension as the Edge Add-ons store takes it: without the manifest's key, which it refuses."""
+    source = ROOT / "browser-extension"
+    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+    del manifest["key"]
+    out.mkdir(parents=True, exist_ok=True)
+    archive = out / "lumina-extension-store.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as made:
+        for name in EXTENSION:
+            if name == "manifest.json":
+                made.writestr(name, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+            else:
+                made.write(source / name, name)
+    return archive
+
+
 def tag_faults(tag, root=ROOT):
     """Why a release must not be built under `tag`: the app takes its updates by the version."""
     cargo_file = tomllib.loads((root / "rust" / "Cargo.toml").read_text(encoding="utf-8"))
@@ -317,6 +334,7 @@ def main():
     gather(folder, package_files())
     (folder / "NOTICE.txt").write_text(notice(parts()), encoding="utf-8")
     archive = pack(folder)
+    store_zip(out)
     size = sum(source.stat().st_size for source, _ in package_files())
     print(f"built {folder} ({size / 1e6:.0f} MB) and {archive}")
 

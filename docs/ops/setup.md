@@ -101,6 +101,14 @@ The workflow can also be run by hand from the Actions page: it builds and keeps 
 the run, and releases nothing. Its actions are pinned by commit, and only the job that makes
 the release, which runs none of the built code, may write to the repository.
 
+## Publish the extension
+
+Only when the owner asks. `build_package.py` also writes `dist\lumina-extension-store.zip`, the
+extension without the manifest's `key`: upload that one in Partner Center (Edge Add-ons) and in
+the Chrome Web Store's developer dashboard. A store takes an update only under a higher
+version. The app lets each store's ID in
+(`rust/feed`), so a release of the app that does must be out before the extension is.
+
 ## Try the capture on a window
 
 From `rust/`:

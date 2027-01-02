@@ -205,3 +205,15 @@ def test_a_release_tag_must_name_the_version_of_the_app_and_of_the_extension(tmp
     manifest.write_text('{"manifest_version": 3, "version": "1.2.2"}')
     faults = build_package.tag_faults("v1.2.3", tmp_path)
     assert len(faults) == 1 and "manifest.json" in faults[0] and "1.2.2" in faults[0]
+
+
+def test_the_store_gets_the_extension_without_the_key_it_refuses(tmp_path):
+    archive = build_package.store_zip(tmp_path)
+    extension = ROOT / "browser-extension"
+    with zipfile.ZipFile(archive) as made:
+        assert sorted(made.namelist()) == sorted(build_package.EXTENSION)
+        sent = json.loads(made.read("manifest.json"))
+        assert made.read("background.js") == (extension / "background.js").read_bytes()
+    kept = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+    # The key stays in the repository: it fixes the ID of the extension loaded from a folder.
+    assert "key" in kept and sent == {name: value for name, value in kept.items() if name != "key"}

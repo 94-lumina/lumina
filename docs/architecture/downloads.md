@@ -1,6 +1,6 @@
 Status: design agreed 2027-01-02. Fetching the models is built and its release, `models-v3`, published;
 updating the app is built and was tried against a server on the build computer. The app's
-`v0.1.0` is a pre-release for the owner's trial; no update from a GitHub release has been tried.
+`v0.1.0` is released; no update from a GitHub release has been tried.
 
 # Fetching the models, updating the app
 

@@ -84,8 +84,9 @@ game's lines only.
 ## Messages
 
 JSON over a WebSocket on this computer, port 47813. The app accepts only the extension's
-origin, whose ID is fixed by the public key in its manifest, so that a web page cannot speak
-through it. A tab switched off sends nothing, so the app has no switch of its own to keep. A
+origins, so that a web page cannot speak through it: loaded from a folder, its ID is fixed by
+the public key in its manifest; installed from the Edge Add-ons store or the Chrome Web
+Store, it has that store's ID, as the stores take no key. A tab switched off sends nothing, so the app has no switch of its own to keep. A
 plain HTTP request is answered 204: the extension asks so before connecting, as a refused
 WebSocket would be listed among its errors.
 

@@ -45,6 +45,18 @@ fn a_web_page_is_refused() {
 }
 
 #[test]
+fn the_extension_installed_from_a_store_is_let_in() {
+    let (port, _events) = server();
+    // Each store gives it an ID of its own, which takes the place of the one the key fixes.
+    for store in [
+        "chrome-extension://omiinofhbdeakaoemckhfffniepofeco",
+        "chrome-extension://llbinelhomlcohdilonggaeddjefegkh",
+    ] {
+        assert!(connect(port, store).is_some(), "{store}");
+    }
+}
+
+#[test]
 fn what_the_feed_tells_is_passed_on_and_broken_messages_are_not() {
     let (port, events) = server();
     let mut client = connect(port, ORIGIN).unwrap();

@@ -28,8 +28,15 @@ use tungstenite::{
 
 pub const PORT: u16 = 47813;
 
-/// The extension in `extensions/`, whose public key fixes this ID.
+/// The extension in `browser-extension/`, whose public key fixes this ID.
 pub const ORIGIN: &str = "chrome-extension://bpgcbgjomappocdfdhcampkpogibmhoe";
+/// The same extension installed from a store, which gives it an ID of its own.
+const STORE_ORIGINS: [&str; 2] = [
+    // Edge Add-ons.
+    "chrome-extension://omiinofhbdeakaoemckhfffniepofeco",
+    // Chrome Web Store.
+    "chrome-extension://llbinelhomlcohdilonggaeddjefegkh",
+];
 
 /// What this app can do for a feed, told first. The browser updates an extension in its own time,
 /// so neither side asks the other to be of its age: the extension offers what is named here, and
@@ -189,7 +196,8 @@ pub fn serve(listener: TcpListener, tell: impl Fn(Event) + Send + Sync + 'static
 #[allow(clippy::result_large_err)]
 fn ours(request: &Request, response: Response) -> Result<Response, ErrorResponse> {
     let origin = request.headers().get("origin");
-    if origin.is_some_and(|origin| origin == ORIGIN) {
+    let known = |origin: &str| origin == ORIGIN || STORE_ORIGINS.contains(&origin);
+    if origin.is_some_and(|origin| origin.to_str().is_ok_and(known)) {
         Ok(response)
     } else {
         let mut refused = ErrorResponse::new(None);
