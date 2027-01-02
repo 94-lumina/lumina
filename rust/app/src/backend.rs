@@ -19,6 +19,7 @@ use lumina_overlay::{
     Event,
 };
 
+use crate::updates::Updates;
 use crate::{
     entry::Entry,
     history::History,
@@ -77,6 +78,8 @@ pub enum Signal {
     FullScreen(bool),
     /// The tray's way out.
     Quit,
+    /// A newer version is in place: end and start again.
+    Restart,
 }
 
 pub struct Inner {
@@ -101,6 +104,7 @@ pub struct App {
     /// Lines for the translation's thread.
     pub(crate) translator: Sender<Request>,
     pub(crate) log: PathBuf,
+    pub(crate) updates: Mutex<Updates>,
 }
 
 fn listed(window: WindowInfo) -> Listed {
@@ -133,6 +137,7 @@ impl App {
             voice,
             translator,
             log,
+            updates: Mutex::default(),
         }
     }
 
@@ -342,6 +347,20 @@ impl Notes for Noted {
 }
 
 impl Backend for Arc<App> {
+    fn check_updates(&mut self) {
+        self.look_for_update(true);
+    }
+
+    fn set_check_on_start(&mut self, check: bool) -> Result<()> {
+        self.lock().session.set_check_updates(check)?;
+        self.tell(Signal::Changed);
+        Ok(())
+    }
+
+    fn install_update(&mut self) {
+        self.take_update();
+    }
+
     fn state(&self) -> Snapshot {
         let inner = self.lock();
         Snapshot {
@@ -362,6 +381,10 @@ impl Backend for Arc<App> {
             profile: inner.session.profile().to_string(),
             profiles: inner.session.names(),
             areas: inner.session.areas().clone(),
+            update: self.update_state(),
+            updated: self.was_updated(),
+            check_on_start: inner.session.check_updates(),
+            can_update: cfg!(feature = "packaged"),
             error: inner.error.clone(),
         }
     }
@@ -977,5 +1000,39 @@ mod tests {
         assert_eq!(drain(&mut told), [Signal::Changed]);
         assert!(app.picture().is_err());
         assert!(!app.can_enter());
+    }
+
+    #[test]
+    fn what_a_look_for_a_newer_version_found_is_shown() {
+        let folder = folder("updates");
+        let (mut app, mut told) = app(&folder);
+        let release = || lumina_fetch::update::Release {
+            version: "9.0.0".into(),
+            address: String::new(),
+            size: 1,
+            sha256: String::new(),
+            page: String::new(),
+        };
+        use crate::model::Update;
+        // One that found nothing, unasked, says nothing.
+        app.update_checked(Ok(None), false);
+        app.update_checked(Err("offline".into()), false);
+        assert_eq!(app.state().update, Update::Idle);
+        assert_eq!(drain(&mut told), []);
+        // Nor does it take away what this start has to say.
+        app.updated();
+        assert!(app.state().updated);
+        drain(&mut told);
+        app.update_checked(Ok(Some(release())), false);
+        assert_eq!(app.state().update, Update::Available("9.0.0".into()));
+        assert!(app.state().updated, "the reminder stays");
+        assert_eq!(drain(&mut told), [Signal::Changed]);
+        app.update_checked(Ok(None), true);
+        assert_eq!(app.state().update, Update::Latest);
+        app.update_checked(Err("offline".into()), true);
+        assert_eq!(app.state().update, Update::CheckFailed("offline".into()));
+        assert!(app.state().check_on_start);
+        app.set_check_on_start(false).unwrap();
+        assert!(!app.state().check_on_start);
     }
 }

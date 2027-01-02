@@ -40,6 +40,10 @@ pub trait Backend {
     fn create_profile(&mut self, name: &str) -> Result<(), String>;
     fn delete_profile(&mut self) -> Result<(), String>;
     fn picture(&self) -> Result<Picture, String>;
+    /// Looks for a newer version, because the user asked.
+    fn check_updates(&mut self);
+    fn set_check_on_start(&mut self, check: bool) -> Result<(), String>;
+    fn install_update(&mut self);
 }
 
 /// What is left to whoever owns the windows.
@@ -111,6 +115,10 @@ pub enum Message {
     Drag,
     OpenMain,
     Quit,
+    CheckUpdates,
+    CheckOnStart(bool),
+    /// Fetch the newer version and take it.
+    Update,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -314,6 +322,17 @@ impl View {
             Message::Drag => return self.popup.then_some(Effect::Drag),
             Message::OpenMain => return Some(Effect::OpenMain),
             Message::Quit => return Some(Effect::Quit),
+            Message::CheckUpdates => {
+                backend.check_updates();
+                self.state = backend.state();
+            }
+            Message::CheckOnStart(check) => {
+                self.change(backend, |app| app.set_check_on_start(check));
+            }
+            Message::Update => {
+                backend.install_update();
+                self.state = backend.state();
+            }
         }
         None
     }

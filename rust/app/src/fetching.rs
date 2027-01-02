@@ -1,7 +1,7 @@
 //! The first start of a package: its models are not in it and are fetched before anything else
 //! runs (models.json).
 
-use std::{path::Path, path::PathBuf, process::Command, sync::Arc, thread};
+use std::{path::Path, path::PathBuf, sync::Arc, thread};
 
 use iced::{
     futures::channel::mpsc,
@@ -10,7 +10,7 @@ use iced::{
 };
 use lumina_fetch::{Failed, List};
 
-use crate::{log, paths, restart, style, ui};
+use crate::{log, paths, restart, style, ui, updates};
 
 const LIST: &str = include_str!("../../../models.json");
 const SIZE: Size = Size::new(420.0, 220.0);
@@ -66,18 +66,13 @@ impl Fetching {
             Message::Told(done, total) => self.phase = Phase::Loading(done, total),
             Message::Done(Err(error)) => self.phase = Phase::Failed(error),
             // The app proper starts in a new process, once this one has ended.
-            Message::Done(Ok(())) => {
-                let told = restart::arguments(std::process::id(), None);
-                let started = std::env::current_exe()
-                    .and_then(|program| Command::new(program).args(told.split(' ')).spawn());
-                match started {
-                    Ok(_) => return iced::exit(),
-                    Err(error) => {
-                        let said = format!("Đã tải xong, hãy mở lại Lumina ({error})");
-                        self.phase = Phase::Failed(said);
-                    }
+            Message::Done(Ok(())) => match restart::start(None) {
+                Ok(()) => return iced::exit(),
+                Err(error) => {
+                    let said = format!("Đã tải xong, hãy mở lại Lumina ({error})");
+                    self.phase = Phase::Failed(said);
                 }
-            }
+            },
         }
         Task::none()
     }
@@ -95,10 +90,10 @@ impl Fetching {
                     let _ = said.unbounded_send(Message::Told(done, total));
                 }
             });
-            let fetched = fetched.map_err(|error| error.to_string());
-            if let Err(error) = &fetched {
+            let fetched = fetched.map_err(|error| {
                 log::write(&paths::log(), &format!("models: {error}"));
-            }
+                updates::said(error.reason)
+            });
             let _ = said.unbounded_send(Message::Done(fetched));
         });
         Task::run(heard, |message| message)

@@ -24,6 +24,10 @@ nhưng mới chỉ thử trên Edge.
 Không xoá hay chuyển thư mục Lumina sau khi đã nạp tiện ích. Nếu chuyển, gỡ tiện ích
 rồi nạp lại từ thư mục mới.
 
+CẬP NHẬT
+Khi mở, Lumina hỏi GitHub xem có bản mới không. Có thì màn hình chính hiện nút "Cập nhật";
+không bấm thì không tải gì. Tắt việc tự kiểm tra trong Cài đặt, mục "Phiên bản".
+
 SAU KHI CẬP NHẬT LUMINA
 Vào edge://extensions, bấm "Reload" (Tải lại) ở tiện ích Lumina, rồi tải lại trang video.
 

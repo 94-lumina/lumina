@@ -31,9 +31,11 @@ pub const PORT: u16 = 47813;
 /// The extension in `extensions/`, whose public key fixes this ID.
 pub const ORIGIN: &str = "chrome-extension://bpgcbgjomappocdfdhcampkpogibmhoe";
 
-/// Of the messages. The extension says its own and is not heard if it differs, so that one of
-/// another age does nothing rather than the wrong thing.
-pub const VERSION: u64 = 2;
+/// What this app can do for a feed, told first. The browser updates an extension in its own time,
+/// so neither side asks the other to be of its age: the extension offers what is named here, and
+/// what a message lacks takes its usual value. A message once released keeps its meaning; another
+/// meaning gets another name, and here a name of its own.
+pub const CAN: [&str; 2] = ["read-switch", "lines"];
 
 /// A track of some hours is well under this.
 const LARGEST: usize = 4 << 20;
@@ -75,6 +77,10 @@ impl Reply {
     }
 
     /// Whether the voice can read at all.
+    fn can(&self) {
+        self.send(serde_json::json!({ "type": "app", "can": CAN }));
+    }
+
     pub fn voice(&self, ready: bool) {
         self.send(serde_json::json!({ "type": "voice", "ready": ready }));
     }
@@ -144,7 +150,6 @@ pub enum Event {
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Said {
     Hello {
-        version: u64,
         name: String,
     },
     Track(Track),
@@ -235,21 +240,17 @@ fn listen(stream: TcpStream, connection: u64, tell: &dyn Fn(Event)) {
             continue;
         };
         match (&name, message) {
-            (
-                None,
-                Said::Hello {
-                    version: VERSION,
-                    name: called,
-                },
-            ) => {
+            (None, Said::Hello { name: called }) => {
                 name = Some(called.clone());
+                // Before anything that joining brings.
+                reply.can();
                 tell(Event::Joined {
                     name: called,
                     connection,
                     reply: reply.clone(),
                 });
             }
-            // Nothing is heard from one that has not said who it is, in our version.
+            // Nothing is heard from one that has not said who it is.
             (None, _) => break,
             (Some(name), Said::Track(track)) => tell(Event::Track {
                 name: name.clone(),

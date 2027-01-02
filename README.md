@@ -10,6 +10,8 @@ an iced interface. English subtitles can be translated into Vietnamese
   "Hiện trong game": the app becomes a small button over the game.
   It needs the game in borderless or windowed mode.
 - The first start fetches the models, about 200 MB, into `models\` beside the program.
+- At each start the app asks GitHub for a newer version and offers it; nothing is fetched
+  unasked, and the look can be switched off in the settings.
 - From a clone, first get the models: `python fetch_models.py`.
 - Develop, test, package: [docs/ops/setup.md](docs/ops/setup.md).
 - How it works: [docs/README.md](docs/README.md).
@@ -29,7 +31,7 @@ will do. It is made for Edge. Chrome and other Chromium browsers should load it 
    "Phụ đề" to see it: at the bottom, or flying across.
 
 After updating Lumina, press "Reload" for the extension on `edge://extensions` and reload the
-video's page. If the panel says that the two are of different versions, that is what is missing.
+video's page. The two need not be of one version; the panel says when Lumina has to be updated.
 If the package now lies in another folder, remove the extension and load it from there.
 
 Licence: MIT ([LICENSE](LICENSE)); the models and other third-party files keep their own,

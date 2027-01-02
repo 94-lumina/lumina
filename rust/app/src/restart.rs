@@ -1,5 +1,15 @@
 //! What an app that opens itself again tells the new one.
 
+/// Starts the program again; it waits for this process to end.
+pub fn start(watch: Option<isize>) -> std::io::Result<()> {
+    let told = arguments(std::process::id(), watch);
+    let program = std::env::current_exe()?;
+    std::process::Command::new(program)
+        .args(told.split(' '))
+        .spawn()
+        .map(|_| ())
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Restart {
     /// The process to see ended before starting.

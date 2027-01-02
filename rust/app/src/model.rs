@@ -23,6 +23,24 @@ impl std::fmt::Display for Listed {
     }
 }
 
+/// Where the app is with a newer version of itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Update {
+    /// Nothing to say.
+    #[default]
+    Idle,
+    Checking,
+    /// Asked for, and there is none.
+    Latest,
+    Available(String),
+    /// So many percent fetched.
+    Installing(u64),
+    /// The newer version could not be taken.
+    Failed(String),
+    /// It could not be asked about.
+    CheckFailed(String),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     /// The models are loaded.
@@ -45,6 +63,12 @@ pub struct Snapshot {
     pub profile: String,
     pub profiles: Vec<String>,
     pub areas: Areas,
+    pub update: Update,
+    /// This start is the first of a newer version.
+    pub updated: bool,
+    pub check_on_start: bool,
+    /// Only a package can be brought up to date.
+    pub can_update: bool,
     /// The last thing that went wrong, for the user.
     pub error: Option<String>,
 }

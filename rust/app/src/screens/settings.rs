@@ -18,7 +18,9 @@ use super::{
     back, control, read_aloud,
 };
 use crate::{
+    model::Update,
     style,
+    updates::VERSION,
     view::{Message, View},
 };
 
@@ -50,7 +52,43 @@ pub fn view(view: &View) -> Element<'_, Message> {
     let note = text(THREADS_NOTE).size(style::SMALL).color(style::MUTED);
     let cpu = column![threads(view.state.threads), note].spacing(8);
     all = all.push(section("CPU khi đọc", cpu.into()));
+    if view.state.can_update {
+        all = all.push(section("Phiên bản", version(view)));
+    }
     asked(view, scrollable(all).width(Fill).height(Fill).into())
+}
+
+/// The app's own version and the way to a newer one.
+fn version(view: &View) -> Element<'_, Message> {
+    let update = &view.state.update;
+    let busy = matches!(update, Update::Checking | Update::Installing(_));
+    let check = control(
+        text("Kiểm tra cập nhật"),
+        (!busy).then_some(Message::CheckUpdates),
+    );
+    let named = container(text(format!("Lumina {VERSION}"))).width(Fill);
+    let mut all = column![row![named, check].spacing(8).align_y(Center)].spacing(8);
+    let said = match update {
+        Update::Checking => Some("Đang kiểm tra…".into()),
+        Update::Latest => Some("Đang dùng bản mới nhất.".into()),
+        Update::Available(version) => Some(format!("Có bản {version}.")),
+        Update::Installing(percent) => Some(format!("Đang tải bản mới: {percent}%")),
+        Update::Failed(error) => Some(format!("Không cập nhật được. {error}")),
+        Update::CheckFailed(error) => Some(format!("Không kiểm tra được. {error}")),
+        Update::Idle => None,
+    };
+    if let Some(said) = said {
+        let said = text(said).size(style::SMALL).color(style::MUTED);
+        let mut line = row![container(said).width(Fill)].spacing(8).align_y(Center);
+        if matches!(update, Update::Available(_)) {
+            line = line.push(control("Cập nhật", Some(Message::Update)));
+        }
+        all = all.push(line);
+    }
+    let on_start = checkbox(view.state.check_on_start)
+        .label("Tự kiểm tra khi mở")
+        .on_toggle(Message::CheckOnStart);
+    all.push(on_start).into()
 }
 
 /// A heading over the settings that belong together.

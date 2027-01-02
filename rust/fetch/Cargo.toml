@@ -10,7 +10,12 @@ serde_json.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true
 # Over Windows' own TLS and its certificates.
-ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+ureq = { version = "3", default-features = false, features = [
+    "native-tls-no-default",
+    # The proxy set in Windows.
+    "win-system-proxy",
+] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

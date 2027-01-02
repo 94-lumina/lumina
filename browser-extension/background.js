@@ -5,8 +5,6 @@
 const ADDRESS = "ws://127.0.0.1:47813";
 const PROBE = "http://127.0.0.1:47813/";
 const AGAIN = 2000;
-// Of the messages; Lumina does not hear an extension of another (rust/feed).
-const VERSION = 2;
 
 const tabs = new Map();
 let current = null;
@@ -17,8 +15,8 @@ let connected = null;
 let volume = null;
 // False when Lumina says its voice does not load.
 let ready = true;
-// Lumina closed the connection without a word: it is of another version.
-let outdated = false;
+// What Lumina says it can do (rust/feed); nothing until it has said.
+let can = [];
 // The share of its sound the video read is to keep; null for all of it.
 let lower = null;
 // False when Lumina says it could not translate a line.
@@ -33,7 +31,7 @@ const tellTabs = () => {
   for (const [id, tab] of tabs) {
     if (!tab.on) continue;
     const read = id === current;
-    const state = { connected, outdated, current: read, volume, ready, translation, lower: read ? lower : null };
+    const state = { connected, can, current: read, volume, ready, translation, lower: read ? lower : null };
     const told = JSON.stringify(state);
     if (tab.told === told) continue;
     tab.told = told;
@@ -50,27 +48,19 @@ const connect = async () => {
     await fetch(PROBE, { mode: "no-cors" });
   } catch {
     connected = false;
-    outdated = false;
     tellTabs();
     return;
   }
   if (socket) return;
   const made = new WebSocket(ADDRESS);
   socket = made;
-  // Until it says something, it is not known to have taken the greeting.
-  let opened = false;
-  let answered = false;
-  made.onopen = () => {
-    opened = true;
-    send({ type: "hello", version: VERSION, name: "YouTube" });
-  };
+  made.onopen = () => send({ type: "hello", name: "YouTube" });
   made.onmessage = (event) => {
     const message = JSON.parse(event.data);
     // The tab read sends its track when it hears that Lumina is there: after the greeting.
-    answered = true;
     connected = true;
-    outdated = false;
-    if (message.type === "volume") volume = message.value;
+    if (message.type === "app") can = message.can ?? [];
+    else if (message.type === "volume") volume = message.value;
     else if (message.type === "voice") ready = message.ready;
     else if (message.type === "lower") lower = message.level;
     else if (message.type === "translation") translation = message.ready;
@@ -78,9 +68,9 @@ const connect = async () => {
     tellTabs();
   };
   made.onclose = () => {
-    if (opened) outdated = !answered;
     socket = null;
     connected = false;
+    can = [];
     ready = true;
     lower = null;
     translation = true;

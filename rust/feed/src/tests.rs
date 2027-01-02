@@ -32,7 +32,9 @@ fn say(client: &mut Client, text: &str) {
     client.send(Message::text(text)).unwrap();
 }
 
-const HELLO: &str = r#"{"type":"hello","version":2,"name":"YouTube"}"#;
+const HELLO: &str = r#"{"type":"hello","name":"YouTube"}"#;
+/// The first thing the app says.
+const CAN_SAID: &str = r#"{"type":"app","can":["read-switch","lines"]}"#;
 
 #[test]
 fn a_web_page_is_refused() {
@@ -51,6 +53,8 @@ fn what_the_feed_tells_is_passed_on_and_broken_messages_are_not() {
         panic!("not joined");
     };
     assert_eq!(name, "YouTube");
+    let heard = client.read().unwrap().into_text().unwrap();
+    assert_eq!(heard.as_str(), CAN_SAID);
     reply.volume(0.5);
     let heard = client.read().unwrap().into_text().unwrap();
     assert_eq!(heard.as_str(), r#"{"type":"volume","value":0.5}"#);
@@ -107,18 +111,38 @@ fn what_the_feed_tells_is_passed_on_and_broken_messages_are_not() {
 }
 
 #[test]
-fn one_that_does_not_introduce_itself_in_our_version_is_not_heard() {
+fn one_that_does_not_introduce_itself_is_not_heard() {
     let (port, events) = server();
-    for first in [
-        r#"{"type":"gone"}"#,
-        // An extension of another version.
-        r#"{"type":"hello","version":1,"name":"YouTube"}"#,
-    ] {
-        let mut client = connect(port, ORIGIN).unwrap();
-        say(&mut client, first);
-        assert!(client.read().is_err(), "{first}");
-    }
+    let mut client = connect(port, ORIGIN).unwrap();
+    say(&mut client, r#"{"type":"gone"}"#);
+    assert!(client.read().is_err());
     assert!(events.try_recv().is_err());
+}
+
+/// What each released extension says, kept as it said it: the app of any later day must hear it
+/// all, as the browser updates the extension in its own time. Add the messages of a release
+/// whose messages differ; never change these.
+#[test]
+fn the_messages_of_released_extensions_are_still_understood() {
+    let v0_1_0 = [
+        r#"{"type":"hello","name":"YouTube"}"#,
+        r#"{"type":"track","video":"v","title":"T","language":"en","lines":[{"start":1,"length":2,"text":"Hi."}]}"#,
+        r#"{"type":"clock","position":1.5,"playing":true,"rate":1.25,"read":true,"show":false}"#,
+        r#"{"type":"volume","value":0.5}"#,
+        r#"{"type":"gone"}"#,
+    ];
+    // A later extension may say more than this app knows of.
+    let later = [r#"{"type":"hello","name":"YouTube","more":1}"#];
+    for (messages, heard) in [(&v0_1_0[..], 5), (&later[..], 1)] {
+        let (port, events) = server();
+        let mut client = connect(port, ORIGIN).unwrap();
+        for message in messages {
+            say(&mut client, message);
+        }
+        for message in &messages[..heard] {
+            assert!(events.recv_timeout(SOON).is_ok(), "{message}");
+        }
+    }
 }
 
 #[test]

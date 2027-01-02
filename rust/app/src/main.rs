@@ -24,6 +24,7 @@ mod style;
 mod translator;
 mod tray;
 mod ui;
+mod updates;
 mod view;
 
 use lumina_duck::{Ducker, WindowsMixer};
@@ -116,6 +117,10 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|error| format!("Không mở được cửa sổ: {error}").into());
         }
     }
+    // The process that put a newer version in place has ended by now. Before anything of the
+    // package is loaded, as one cut short is undone here.
+    let updated =
+        cfg!(feature = "packaged") && lumina_fetch::update::finish(&paths::program_folder());
     let missing = files.missing();
     if !missing.is_empty() {
         let names: Vec<String> = missing.iter().map(|p| p.display().to_string()).collect();
@@ -185,6 +190,14 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(window) = restart.watch {
         if let Err(error) = app.clone().watch(window) {
             log::write(&paths::log(), &error);
+        }
+    }
+    if cfg!(feature = "packaged") {
+        if updated {
+            app.updated();
+        }
+        if app.lock().session.check_updates() {
+            app.look_for_update(false);
         }
     }
     let ran = run(app.clone(), inbox);

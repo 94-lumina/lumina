@@ -137,35 +137,17 @@ test("sentences sent back reach only the tab that is read", async () => {
   assert.notEqual(first.told.at(-1).type, "lines");
 });
 
-test("a Lumina of another version is told apart from one that is not open", async () => {
+test("what Lumina says it can do reaches the page, and is forgotten with it", async () => {
   const world = load();
   const tab = world.tab(1);
   await tab.plays();
-  const [old] = world.sockets;
-  old.open();
-  assert.equal(old.sent[0].version, 2);
-  // It closes without having said anything.
-  old.onclose();
-  assert.deepEqual([tab.told.at(-1).connected, tab.told.at(-1).outdated], [false, true]);
-  world.running = false;
-  world.now += 3000;
-  await tab.plays();
-  assert.equal(tab.told.at(-1).outdated, false, "closed: nothing is known of it");
-  world.running = true;
-  world.now += 3000;
-  await tab.plays();
-  const socket = world.sockets.at(-1);
+  const [socket] = world.sockets;
   socket.open();
-  socket.onmessage({ data: JSON.stringify({ type: "volume", value: 1 }) });
-  assert.deepEqual([tab.told.at(-1).connected, tab.told.at(-1).outdated], [true, false]);
-});
-
-test("a connection that never opened says nothing of versions", async () => {
-  const world = load();
-  const tab = world.tab(1);
-  await tab.plays();
-  world.sockets[0].onclose();
-  assert.deepEqual([tab.told.at(-1).connected, tab.told.at(-1).outdated], [false, false]);
+  assert.deepEqual(Object.keys(socket.sent[0]), ["type", "name"]);
+  socket.onmessage({ data: JSON.stringify({ type: "app", can: ["lines", "more"] }) });
+  assert.deepEqual([tab.told.at(-1).connected, [...tab.told.at(-1).can]], [true, ["lines", "more"]]);
+  socket.onclose();
+  assert.deepEqual([tab.told.at(-1).connected, [...tab.told.at(-1).can]], [false, []]);
 });
 
 test("the tab that started playing last is read", async () => {

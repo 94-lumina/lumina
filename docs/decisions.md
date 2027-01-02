@@ -45,3 +45,6 @@ history). Nothing here binds the owner: a new request overrides it.
   ([downloads](architecture/downloads.md)).
 - 2027-01-02: the user's files and the models lie beside the exe, not in the user's profile:
   the app is one folder to carry or delete. Decided by the owner.
+- 2027-01-02: the app and the extension are not asked to be of one version; the app names what
+  it can do. A store updates the extension in its own time. Agreed by the owner
+  ([sources](architecture/sources.md)).

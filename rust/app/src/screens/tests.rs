@@ -10,7 +10,7 @@ use lumina_core::language::Language;
 use super::{view, Id, DELETE, GEAR, HANDLE, NEW, PAUSE, PICTURE, PLAY};
 use crate::{
     entry::Entry,
-    model::{Listed, Picture, Snapshot},
+    model::{Listed, Picture, Snapshot, Update},
     style,
     view::{format::tests::sample, Message, Screen, View},
 };
@@ -659,6 +659,27 @@ fn pictures_of_the_screens() {
         let taken = shown(view_of).snapshot(&style::theme()).unwrap();
         assert!(taken.matches_image(path).unwrap());
     }
+    let offered = with_update(reader(), Update::Available("0.2.0".into()));
+    let failed = with_update(
+        reader(),
+        Update::Failed("Không kết nối được, hãy kiểm tra mạng.".into()),
+    );
+    let mut done = with_update(reader(), Update::Installing(40));
+    done.state.updated = true;
+    // The version is at the foot of the settings: a window tall enough to show it.
+    let versions = with_update(settings(), Update::Available("0.2.0".into()));
+    for (name, view_of, height) in [
+        ("update-offered", &offered, 620.0),
+        ("update-failed", &failed, 620.0),
+        ("update-reminder-and-progress", &done, 620.0),
+        ("update-settings", &versions, 1150.0),
+    ] {
+        let _ = std::fs::remove_file(folder.join(format!("{name}-tiny-skia.png")));
+        let size = Size::new(440.0, height);
+        let mut screen = Simulator::with_size(style::settings(), size, view(view_of));
+        let taken = screen.snapshot(&style::theme()).unwrap();
+        assert!(taken.matches_image(folder.join(name)).unwrap());
+    }
 }
 
 #[test]
@@ -862,4 +883,59 @@ fn the_popup_has_a_place_to_drag_it_by_also_while_drawing() {
         assert!(says(&clicked(&popup, HANDLE), &Message::Drag));
     }
     assert!(!has(&reader(), HANDLE));
+}
+
+fn with_update(mut view: View, update: Update) -> View {
+    view.state.can_update = true;
+    view.state.update = update;
+    view
+}
+
+#[test]
+fn a_newer_version_is_offered_on_the_main_window_only() {
+    let offered = with_update(reader(), Update::Available("0.2.0".into()));
+    assert!(has(&offered, "Có bản 0.2.0"));
+    assert!(says(&clicked(&offered, "Cập nhật"), &Message::Update));
+    let mut popup = with_update(reader(), Update::Available("0.2.0".into()));
+    popup.popup = true;
+    assert!(!has(&popup, "Có bản 0.2.0"));
+    assert!(!has(&reader(), "Cập nhật"));
+}
+
+#[test]
+fn the_main_window_tells_how_an_update_goes() {
+    let installing = with_update(reader(), Update::Installing(40));
+    assert!(has(&installing, "Đang tải bản mới: 40%"));
+    assert!(!has(&installing, "Thử lại"));
+    let failed = with_update(reader(), Update::Failed("no network".into()));
+    assert!(has(&failed, "Không cập nhật được. no network"));
+    assert!(says(&clicked(&failed, "Thử lại"), &Message::Update));
+    // A look that failed is told where it was asked for.
+    let unasked = with_update(reader(), Update::CheckFailed("no network".into()));
+    assert!(!has(&unasked, "Không kiểm tra được. no network"));
+    let asked = with_update(settings(), Update::CheckFailed("no network".into()));
+    assert!(has(&asked, "Không kiểm tra được. no network"));
+}
+
+#[test]
+fn the_reminder_after_an_update_stays_beside_an_offer() {
+    let mut view = with_update(reader(), Update::Available("0.3.0".into()));
+    view.state.updated = true;
+    assert!(has(
+        &view,
+        "Đã cập nhật. Hãy bấm Reload ở tiện ích trong trình duyệt."
+    ));
+    assert!(has(&view, "Có bản 0.3.0"));
+}
+
+#[test]
+fn the_settings_tell_the_version_and_ask_for_a_newer_one() {
+    let shown = with_update(settings(), Update::Latest);
+    let version = format!("Lumina {}", env!("CARGO_PKG_VERSION"));
+    assert!(has(&shown, &version));
+    assert!(has(&shown, "Đang dùng bản mới nhất."));
+    // At the foot of a long screen: found, which a click out of sight is not.
+    assert!(has(&shown, "Kiểm tra cập nhật"));
+    assert!(has(&shown, "Tự kiểm tra khi mở"));
+    assert!(!has(&settings(), "Kiểm tra cập nhật"), "not a package can");
 }

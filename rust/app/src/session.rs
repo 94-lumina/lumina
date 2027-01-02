@@ -150,6 +150,14 @@ impl Session {
         self.store.set_language(language).map_err(said)
     }
 
+    pub fn check_updates(&self) -> bool {
+        self.store.check_updates()
+    }
+
+    pub fn set_check_updates(&mut self, check: bool) -> Result<()> {
+        self.store.set_check_updates(check).map_err(said)
+    }
+
     pub fn threads(&self) -> usize {
         self.store.threads()
     }

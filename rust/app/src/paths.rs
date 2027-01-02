@@ -19,7 +19,7 @@ pub const LIBRARIES: [&str; 5] = [
 ];
 
 /// The folder the program lies in.
-fn program_folder() -> PathBuf {
+pub fn program_folder() -> PathBuf {
     let program = env::current_exe().unwrap_or_default();
     program.parent().unwrap_or(Path::new("")).to_path_buf()
 }

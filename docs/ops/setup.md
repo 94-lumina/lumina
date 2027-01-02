@@ -78,6 +78,15 @@ Every description has this shape; only the "Changes" sentence differs:
 
     Each is under its own licence; see the attached licences and NOTICE.md.
 
+## Release the app
+
+Only when the owner asks. The app takes a release as an update by these:
+
+1. Raise the version in `rust/Cargo.toml` and `browser-extension/manifest.json`; commit.
+2. Build the package from that commit.
+3. The tag is `vX.Y.Z`, the asset is `dist/Lumina.zip` under that name. Neither a draft nor a
+   pre-release; mark it as the latest release. GitHub records the asset's SHA-256 itself.
+
 ## Try the capture on a window
 
 From `rust/`:

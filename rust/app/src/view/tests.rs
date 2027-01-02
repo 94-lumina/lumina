@@ -37,6 +37,21 @@ impl Fake {
 }
 
 impl Backend for Fake {
+    fn check_updates(&mut self) {
+        self.calls.push("check".into());
+        self.state.update = crate::model::Update::Checking;
+    }
+
+    fn set_check_on_start(&mut self, check: bool) -> Result<(), String> {
+        self.calls.push(format!("check on start {check}"));
+        self.state.check_on_start = check;
+        Ok(())
+    }
+
+    fn install_update(&mut self) {
+        self.calls.push("install".into());
+    }
+
     fn set_names(&mut self, names: Names) -> Result<(), String> {
         self.state.names = names;
         Ok(())
@@ -508,4 +523,22 @@ fn what_is_typed_goes_to_the_list_on_screen_and_back_leads_to_the_settings() {
         ],
     );
     assert_eq!(view.naming, None, "a name half typed is dropped");
+}
+
+#[test]
+fn what_is_asked_about_updates_reaches_the_app() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(
+        &mut view,
+        &mut fake,
+        [
+            Message::CheckUpdates,
+            Message::CheckOnStart(false),
+            Message::Update,
+        ],
+    );
+    assert_eq!(fake.calls, ["check", "check on start false", "install"]);
+    assert_eq!(view.state.update, crate::model::Update::Checking);
+    assert!(!view.state.check_on_start);
 }

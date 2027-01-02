@@ -78,6 +78,7 @@
 .lumina-choice[data-value="green"] { background: #7ee787; }
 .lumina-choice[data-value="blue"] { background: #7cc7ff; }
 .lumina-choice:focus-visible { outline: 2px solid var(--lumina-accent); }
+.lumina-choice:disabled { opacity: .35; cursor: default; }
 .lumina-button { display: inline-flex !important; align-items: center; justify-content: center; }
 `;
 
@@ -280,6 +281,8 @@
 
   /** Something of Lumina is wanted for this tab. */
   const active = () => read || look.mode !== "off";
+  /** Lumina can send subtitles to the page; one not connected is not known to lack it. */
+  const subtitling = () => !app.connected || ["read-switch", "lines"].every((name) => app.can?.includes(name));
   /** Lumina is there and serves this tab. */
   const served = () => app.connected === true && app.current;
 
@@ -311,9 +314,9 @@
   const status = () => {
     if (!active()) return "Đang tắt";
     if (app.connected === null) return "Đang nối…";
-    if (app.outdated) return "Lumina khác bản tiện ích, hãy cập nhật";
     if (!app.connected) return "Chưa mở Lumina";
     if (!app.current) return "Đang đọc ở tab khác";
+    if (look.mode !== "off" && !subtitling()) return "Cập nhật Lumina để dùng phụ đề";
     if (read && app.ready === false) return "Lumina không đọc được, xem app";
     if (!track) return "Đang lấy phụ đề…";
     if (!track.lines.length) return "Video này không có phụ đề";
@@ -332,6 +335,8 @@
     panel.toggle.checked = read;
     for (const [key, button] of panel.choices) {
       button.setAttribute("aria-pressed", String(look[key] === button.value));
+      // They can always be switched off.
+      button.disabled = key === "mode" && button.value !== "off" && !subtitling();
     }
     panel.look.style.display = look.mode === "off" ? "none" : "";
     panel.volume.disabled = app.volume === null || !app.connected;
@@ -503,10 +508,12 @@
   const clock = (playing, rate) => ({
     type: "clock",
     position,
-    playing,
+    // One that cannot send subtitles may not know of the switch either: without reading, the
+    // video is not played to it, or it would read aloud.
+    playing: playing && (read || subtitling()),
     rate,
     read,
-    show: look.mode !== "off",
+    show: look.mode !== "off" && subtitling(),
   });
 
   const tick = (now) => {

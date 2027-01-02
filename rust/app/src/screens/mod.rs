@@ -18,6 +18,7 @@ use iced::{
 use lumina_core::profiles::Speech;
 
 use crate::{
+    model::Update,
     style,
     view::{Message, Screen, View},
 };
@@ -48,6 +49,47 @@ const REOPEN: &str = reader::REOPEN;
 #[cfg(test)]
 pub use iced::widget::Id;
 
+/// A line of the main window with a button, if it has one.
+fn notice<'a>(said: String, action: Option<&'a str>) -> Element<'a, Message> {
+    let mut bar = row![container(text(said)).width(Fill)]
+        .spacing(8)
+        .align_y(Center);
+    if let Some(action) = action {
+        bar = bar.push(control(action, Some(Message::Update)));
+    }
+    let panel = container(bar)
+        .padding([8, 10])
+        .width(Fill)
+        .style(style::panel);
+    // In line with the screen below, and apart from one another.
+    container(panel)
+        .padding(iced::Padding::ZERO.top(10).horizontal(10))
+        .into()
+}
+
+/// What the main window says about its versions, if anything.
+fn update_bars(view: &View) -> Vec<Element<'_, Message>> {
+    let mut bars = Vec::new();
+    if !view.state.can_update {
+        return bars;
+    }
+    if view.state.updated {
+        let reminder = "Đã cập nhật. Hãy bấm Reload ở tiện ích trong trình duyệt.";
+        bars.push(notice(reminder.into(), None));
+    }
+    bars.extend(match &view.state.update {
+        Update::Available(version) => Some(notice(format!("Có bản {version}"), Some("Cập nhật"))),
+        Update::Installing(percent) => Some(notice(format!("Đang tải bản mới: {percent}%"), None)),
+        Update::Failed(error) => Some(notice(
+            format!("Không cập nhật được. {error}"),
+            Some("Thử lại"),
+        )),
+        // A look that failed is told in the settings, where it was asked for.
+        Update::Idle | Update::Checking | Update::Latest | Update::CheckFailed(_) => None,
+    });
+    bars
+}
+
 pub fn view(view: &View) -> Element<'_, Message> {
     let mut all = column![];
     if let Some(problem) = view.problem() {
@@ -71,6 +113,11 @@ pub fn view(view: &View) -> Element<'_, Message> {
                 .push(control("Thoát", Some(Message::Quit)));
         }
         all = all.push(container(bar).padding([8, 10]));
+    }
+    if !view.popup && view.screen == Screen::Reader {
+        for bar in update_bars(view) {
+            all = all.push(bar);
+        }
     }
     all.push(match view.screen {
         Screen::Reader => reader::view(view),

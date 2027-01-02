@@ -13,14 +13,16 @@ use sha2::{Digest, Sha256};
 use super::*;
 
 /// A release on this computer: what it holds can be changed, and what was asked is kept.
-struct Release {
-    address: String,
+pub struct Release {
+    pub address: String,
     assets: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    /// Assets that are cut off by silence halfway.
+    silent: Arc<Mutex<Vec<String>>>,
     asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Release {
-    fn new(assets: &[(&str, &str)]) -> Self {
+    pub fn new(assets: &[(&str, &str)]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let assets: HashMap<String, Vec<u8>> = assets
@@ -29,14 +31,15 @@ impl Release {
             .collect();
         let assets = Arc::new(Mutex::new(assets));
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let (held, noted) = (assets.clone(), asked.clone());
+        let silent = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (held, noted, quiet) = (assets.clone(), asked.clone(), silent.clone());
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
                 let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
                 let first = lines.next().unwrap().unwrap();
                 while lines.next().unwrap().unwrap() != "" {}
-                let name = first.split(['/', ' ']).nth(2).unwrap().to_string();
+                let name = first.split(['/', ' ', '?']).nth(2).unwrap().to_string();
                 noted.lock().unwrap().push(name.clone());
                 let found = held.lock().unwrap().get(&name).cloned();
                 let (status, body) = match found {
@@ -48,18 +51,24 @@ impl Release {
                     body.len()
                 );
                 let _ = stream.write_all(head.as_bytes());
+                if quiet.lock().unwrap().contains(&name) {
+                    let _ = stream.write_all(&body[..body.len() / 2]);
+                    thread::sleep(std::time::Duration::from_secs(2));
+                    continue;
+                }
                 let _ = stream.write_all(&body);
             }
         });
         Self {
             address,
             assets,
+            silent,
             asked,
         }
     }
 
-    fn holds(&self, name: &str, content: &str) {
-        let content = content.as_bytes().to_vec();
+    pub fn holds(&self, name: &str, content: impl AsRef<[u8]>) {
+        let content = content.as_ref().to_vec();
         self.assets.lock().unwrap().insert(name.into(), content);
     }
 
@@ -72,10 +81,7 @@ impl Release {
         let files: Vec<String> = files
             .iter()
             .map(|(asset, path, content)| {
-                let sum: String = Sha256::digest(content.as_bytes())
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
+                let sum = sum(content.as_bytes());
                 format!(
                     r#"{{"asset":"{asset}","path":"{path}","size":{},"sha256":"{sum}"}}"#,
                     content.len()
@@ -96,7 +102,14 @@ const FILES: [(&str, &str, &str); 2] = [
     ("two.bin", "speech/two.bin", "second"),
 ];
 
-fn folder(name: &str) -> PathBuf {
+pub fn sum(content: &[u8]) -> String {
+    Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("lumina-fetch-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     folder
@@ -175,6 +188,34 @@ fn a_file_the_release_does_not_have_is_named() {
     let list = release.list(&[("three.bin", "three.bin", "third")]);
     let failed = list.fetch(&folder, |_, _| {}).unwrap_err();
     assert!(failed.to_string().contains("three.bin"), "{failed}");
+}
+
+#[test]
+fn a_release_that_stops_answering_is_given_up_and_can_be_tried_again() {
+    let (release, folder) = (release(), folder("silent"));
+    let list = release.list(&FILES);
+    release.silent.lock().unwrap().push("one.bin".into());
+    let started = std::time::Instant::now();
+    let failed = list.fetch(&folder, |_, _| {}).unwrap_err();
+    assert_eq!(failed.reason, Reason::Network, "{failed}");
+    assert!(started.elapsed() < std::time::Duration::from_millis(1500));
+    assert!(!folder.join("one.bin").exists());
+}
+
+#[test]
+fn what_went_wrong_is_of_a_kind() {
+    let (release, folder) = (release(), folder("kind"));
+    let absent = release.list(&[("none.bin", "none.bin", "x")]);
+    let failed = absent.fetch(&folder, |_, _| {}).unwrap_err();
+    assert_eq!(failed.reason, Reason::Network, "{failed}");
+    release.holds("one.bin", "fIrst");
+    let failed = release.list(&FILES).fetch(&folder, |_, _| {}).unwrap_err();
+    assert_eq!(failed.reason, Reason::NotListed, "{failed}");
+    release.holds("one.bin", "first");
+    // A folder where the file is to be.
+    fs::create_dir_all(folder.join("one.bin")).unwrap();
+    let failed = release.list(&FILES).fetch(&folder, |_, _| {}).unwrap_err();
+    assert_eq!(failed.reason, Reason::Disk, "{failed}");
 }
 
 #[test]

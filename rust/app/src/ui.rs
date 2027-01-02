@@ -228,6 +228,17 @@ impl Ui {
             }
             Signal::FullScreen(full_screen) => self.full_screen(full_screen),
             Signal::Quit => iced::exit(),
+            Signal::Restart => {
+                let watched = self.app.watched().map(|(window, _)| window);
+                match restart::start(watched) {
+                    Ok(()) => iced::exit(),
+                    // The new version is in place; it is the next start that runs it.
+                    Err(error) => {
+                        log::write(&paths::log(), &format!("updates: {error}"));
+                        Task::none()
+                    }
+                }
+            }
         }
     }
 

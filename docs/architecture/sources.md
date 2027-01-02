@@ -85,20 +85,23 @@ game's lines only.
 
 JSON over a WebSocket on this computer, port 47813. The app accepts only the extension's
 origin, whose ID is fixed by the public key in its manifest, so that a web page cannot speak
-through it. Both say which version of the messages they speak: the app does not hear another,
-and the extension, closed without a word, says to update. A tab switched off sends nothing, so
-the app has no switch of its own to keep. A
+through it. A tab switched off sends nothing, so the app has no switch of its own to keep. A
 plain HTTP request is answered 204: the extension asks so before connecting, as a refused
 WebSocket would be listed among its errors.
 
 | From the feed | From the app |
 |---|---|
-| `hello`: protocol version, name | `volume`: the one kept |
-| `volume`: set on the page | `lower`: the share of its sound the video keeps, or null |
-| `track`: title, language, lines (start, length, text) | `voice`: false while the voice does not load |
-| `clock`: position, playing, rate, read, show | `translation`: false when a line could not be translated |
+| `hello`: name | `app`: what the app can do, first |
+| `volume`: set on the page | `volume`: the one kept |
+| `track`: title, language, lines (start, length, text) | `lower`: the share of its sound the video keeps, or null |
+| `clock`: position, playing, rate, read, show | `voice`: false while the voice does not load |
+| `gone`: the video was left, or the tab switched off | `translation`: false when a line could not be translated |
 | | `lines`: sentences to be shown on the video |
-| `gone`: the video was left, or the tab switched off | |
+
+**Versions need not match**: the browser updates the extension in its own time. The app names
+what it can do (`read-switch`, `lines`); the extension locks what is not named and asks to
+update Lumina. What a message lacks takes its usual value. A released message keeps its meaning:
+a new meaning gets a new name.
 
 ## YouTube
 
@@ -133,7 +136,8 @@ sentence, hence the joining. A video without any subtitles cannot be read.
 
 ## Required tests
 
-- Messages: a wrong origin or version is refused; broken messages do not stop the app.
+- Messages: a wrong origin is refused; broken messages do not stop the app.
+- The messages of every released extension are still understood.
 - Joining and speeds on made-up lines with times: overlaps, pauses, no punctuation.
 - Timed reading against a fake voice and clock: order, none dropped, pause, seek, rate.
 - One voice: a game line waits only for the sentence being said; video lines follow it.

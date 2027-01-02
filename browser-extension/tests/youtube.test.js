@@ -145,7 +145,9 @@ const load = ({ tracks = [track("en", "asr")], translatable = true, bodies = {} 
     // Long enough for a track to be taken, whose waits are immediate here.
     for (let i = 0; i < 200; i++) await new Promise((done) => setImmediate(done));
   };
-  world.app = (state) => receive({ source: window, data: { lumina: "app", state } });
+  // A Lumina of today unless the test says otherwise.
+  world.app = (state) =>
+    receive({ source: window, data: { lumina: "app", state: { can: ["read-switch", "lines"], ...state } } });
   world.switch = async (on) => {
     const toggle = find(player, (node) => node.type === "checkbox");
     toggle.checked = on;
@@ -166,6 +168,9 @@ const load = ({ tracks = [track("en", "asr")], translatable = true, bodies = {} 
     world.media.volume = volume;
     heard.volumechange();
   };
+  /** Whether the choice can be pressed. */
+  world.offered = (name) =>
+    !find(player, (node) => node.className === "lumina-choice" && node.title === name).disabled;
   /** Presses one of the panel's choices. */
   world.choose = async (name) => {
     const choice = find(player, (node) => node.className === "lumina-choice" && node.title === name);
@@ -356,11 +361,29 @@ test("the panel says when Lumina is not open, and the track is sent anew when it
   assert.equal(world.track().lines.length, 1);
 });
 
-test("the panel says when Lumina and the extension are not of one version", async () => {
+test("with a Lumina that cannot send subtitles they are not offered, and nothing is misread", async () => {
   const world = load();
   await world.read();
-  world.app({ connected: false, outdated: true, current: true, volume: 1 });
-  assert.equal(world.status(), "Lumina khác bản tiện ích, hãy cập nhật");
+  await world.choose("Bên dưới");
+  await world.switch(false);
+  // It would read aloud whatever the switch says: the video is not played to it.
+  world.app({ connected: true, current: true, volume: 1, can: [] });
+  await world.tick();
+  assert.equal(world.status(), "Cập nhật Lumina để dùng phụ đề");
+  assert.deepEqual([world.clock().playing, world.clock().show], [false, false]);
+  assert.deepEqual([world.offered("Chạy ngang"), world.offered("Tắt")], [false, true]);
+  // Reading itself is what every Lumina does.
+  await world.switch(true);
+  assert.deepEqual([world.clock().playing, world.clock().read], [true, true]);
+});
+
+test("with a Lumina that can, subtitles are offered", async () => {
+  const world = load();
+  await world.read();
+  await world.switch(false);
+  await world.choose("Bên dưới");
+  assert.deepEqual([world.clock().playing, world.clock().show], [true, true]);
+  assert.ok(world.offered("Chạy ngang"));
 });
 
 test("the panel says when Lumina cannot read at all", async () => {

@@ -1,5 +1,6 @@
 Status: design agreed 2027-01-02. Fetching the models is built and its release, `models-v3`, published;
-updating the app is not built.
+updating the app is built and was tried against a server on the
+build computer; no release of the app exists yet.
 
 # Fetching the models, updating the app
 
@@ -64,6 +65,12 @@ updates installed without being asked.
 - The app restarts, removes the `.old` files and says to press "Reload" on the extension.
 - Only files the package ships are touched: whatever else is in the folder stays.
 - A folder that cannot be written: open the release's page instead.
+- A look the user did not ask for says something only when there is a newer version.
+- What is to be replaced is written down first and the exe goes last: a replacement cut short is
+  undone at the next start.
+- A download is given up after a minute of silence; Windows' proxy is used. The user is told the
+  kind of failure in Vietnamese, the log has the details.
+- The reminder to press "Reload" stays beside an offer of a still newer version.
 - Only a packaged build checks.
 
 ## Safety
@@ -76,7 +83,7 @@ updates installed without being asked.
 ## Parts
 
     rust/fetch        new crate: the list, download and check, unpack, replace; no window code
-    rust/app          the first-start screen, the notice, the settings
+    rust/app          fetching.rs (first start), updates.rs, the notice and the settings
     models.json       the pinned files
     build_package.py  leaves the models out, keeps `models\` like `data\`
 

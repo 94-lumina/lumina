@@ -138,7 +138,7 @@ pub struct Profiles {
     path: PathBuf,
     default_region: Region,
     /// The file as read: "profiles", "videos" (the Python app's), "programs", "bubbles",
-    /// "threads", "language", "overlay", "overlays", "speech", "styles", "names" and "lowered".
+    /// "threads", "language", "overlay", "overlays", "speech", "styles", "names", "lowered" and "check_updates".
     file: Map<String, Value>,
     set_aside: Option<PathBuf>,
 }
@@ -316,6 +316,17 @@ impl Profiles {
     pub fn set_threads(&mut self, threads: usize) -> Result<()> {
         let threads = threads.clamp(1, MOST_THREADS);
         self.file.insert("threads".into(), json!(threads));
+        self.write()
+    }
+
+    /// Whether a newer version of the app is looked for at a start.
+    pub fn check_updates(&self) -> bool {
+        let kept = self.file.get("check_updates").and_then(Value::as_bool);
+        kept.unwrap_or(true)
+    }
+
+    pub fn set_check_updates(&mut self, check: bool) -> Result<()> {
+        self.file.insert("check_updates".into(), json!(check));
         self.write()
     }
 
@@ -885,5 +896,14 @@ mod tests {
         // A share outside the window is brought back into it.
         assert_eq!(again.bubble_place("other.exe"), Some([1.0, 0.0]));
         assert_eq!(again.set_aside(), None);
+    }
+
+    #[test]
+    fn a_newer_version_is_looked_for_until_told_not_to() {
+        let path = scratch("updates");
+        let mut store = open(&path);
+        assert!(store.check_updates());
+        store.set_check_updates(false).unwrap();
+        assert!(!open(&path).check_updates());
     }
 }
