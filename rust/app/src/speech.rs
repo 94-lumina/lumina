@@ -40,9 +40,10 @@ const RATE: SampleRate = match NonZero::new(SAMPLE_RATE) {
 pub enum Order {
     /// A newly shown subtitle of the game.
     Say(String),
-    /// A sentence a video has come to, and the second of the video it is to end by. Read whatever
-    /// the game's switch says: the video has its own.
-    SayVideo(String, f64),
+    /// A sentence a video has come to, the second of the video it is to end by, and the least
+    /// seconds of it the sentence has. Read whatever the game's switch says: the video has its
+    /// own.
+    SayVideo(String, f64, f64),
     /// Where the video is, and how fast it plays.
     VideoClock {
         position: f64,
@@ -165,7 +166,7 @@ pub fn speak<V: Voice>(
                 }
                 let (line, until) = match order {
                     Order::Say(line) => (line, None),
-                    Order::SayVideo(line, until) => (line, Some(until)),
+                    Order::SayVideo(line, until, least) => (line, Some((until, least))),
                     _ => unreachable!("matched above"),
                 };
                 if voice.is_some() {
@@ -175,7 +176,7 @@ pub fn speak<V: Voice>(
                         line
                     };
                     match until {
-                        Some(until) => queue.say_by(&line, until),
+                        Some((until, least)) => queue.say_by(&line, until, least),
                         None => queue.say(&line, Lane::Game),
                     }
                 }
@@ -548,12 +549,15 @@ mod tests {
         let orders = [
             Order::VideoVolume(0.5),
             chosen(false, "vm_adam"),
-            Order::SayVideo("phim".into(), 5.0),
+            Order::SayVideo("phim".into(), 5.0, 0.0),
             Order::Silence,
         ];
         let (did, _, _) = run(&orders, true);
         assert_eq!(did, ["video volume 0.5", "video: phim", "<stop>"]);
-        let orders = [Order::SayVideo("phim".into(), 5.0), Order::SilenceVideo];
+        let orders = [
+            Order::SayVideo("phim".into(), 5.0, 0.0),
+            Order::SilenceVideo,
+        ];
         assert_eq!(run(&orders, true).0, ["video: phim", "<stop video>"]);
     }
 
@@ -603,7 +607,7 @@ mod tests {
 
     #[test]
     fn the_pages_are_told_that_the_voice_does_not_load_and_that_it_is_tried_anew() {
-        let line = Order::SayVideo("phim".into(), 5.0);
+        let line = Order::SayVideo("phim".into(), 5.0, 0.0);
         assert_eq!(
             reported(&[line.clone(), line.clone()], false),
             [Reading::Ready(false)]
@@ -665,7 +669,7 @@ mod tests {
             };
             for order in [
                 Order::Choose(chosen),
-                Order::SayVideo("phim".into(), 5.0),
+                Order::SayVideo("phim".into(), 5.0, 0.0),
                 Order::HoldVideo(true),
                 Order::HoldVideo(false),
                 Order::SilenceVideo,
@@ -734,7 +738,7 @@ mod tests {
             ..Speech::default()
         };
         send.send(Order::Choose(chosen)).unwrap();
-        send.send(Order::SayVideo("phim".into(), 5.0)).unwrap();
+        send.send(Order::SayVideo("phim".into(), 5.0, 0.0)).unwrap();
         let soon = Duration::from_secs(5);
         assert_eq!(reports.recv_timeout(soon), Ok(Reading::Lower(Some(0.3))));
         assert_eq!(reports.recv_timeout(soon), Ok(Reading::Lower(None)));

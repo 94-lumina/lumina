@@ -56,6 +56,8 @@ video is never paused or its speed changed.
   takes, up to 1.8 times on the app's speed scale. Being a little late is allowed.
 - While another sentence waits, it is hurried at least 1.4 times, as the game's lines are.
 - Pause and seek follow the player: a paused video holds its sentence midway, a seek drops it.
+- A seek into a sentence reads it from its start, with the time of the whole of it rather than
+  what is left; with less than a third left, it is passed over.
 - Sentences are made when their turn comes, not ahead: the time it takes to make one is not
   allowed for.
 

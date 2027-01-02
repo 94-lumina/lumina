@@ -921,10 +921,7 @@ fn the_main_window_tells_how_an_update_goes() {
 fn the_reminder_after_an_update_stays_beside_an_offer() {
     let mut view = with_update(reader(), Update::Available("0.3.0".into()));
     view.state.updated = true;
-    assert!(has(
-        &view,
-        "Đã cập nhật. Hãy bấm Reload ở tiện ích trong trình duyệt."
-    ));
+    assert!(has(&view, "Đã cập nhật."));
     assert!(has(&view, "Có bản 0.3.0"));
 }
 

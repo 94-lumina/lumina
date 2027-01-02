@@ -28,8 +28,9 @@ pub trait Output {
 #[derive(Default)]
 pub struct Queue {
     game: VecDeque<String>,
-    /// Each with the second of the video it is to end by, if known.
-    video: VecDeque<(String, Option<f64>)>,
+    /// Each with the second of the video it is to end by, if known, and the least seconds of
+    /// the video it has however near that is.
+    video: VecDeque<(String, Option<(f64, f64)>)>,
     /// Where the video was last, and how fast it plays.
     position: f64,
     rate: f64,
@@ -50,11 +51,12 @@ impl Queue {
         }
     }
 
-    /// Takes a video's sentence that is to end by the second `until` of the video.
-    pub fn say_by(&mut self, line: &str, until: f64) {
+    /// Takes a video's sentence that is to end by the second `until` of the video, and has
+    /// `least` seconds of it even if fewer are left.
+    pub fn say_by(&mut self, line: &str, until: f64, least: f64) {
         let words = spoken(line);
         if !words.is_empty() {
-            self.video.push_back((words, Some(until)));
+            self.video.push_back((words, Some((until, least))));
         }
     }
 
@@ -78,11 +80,11 @@ impl Queue {
                 output.start(&line, Lane::Game, None)?;
             } else if !self.held
                 && !output.on(Lane::Video)
-                && let Some((line, until)) = self.video.pop_front()
+                && let Some((line, by)) = self.video.pop_front()
             {
                 // A video that has not told its rate plays at its own.
                 let rate = if self.rate > 0.0 { self.rate } else { 1.0 };
-                let time = until.map(|until| (until - self.position) / rate);
+                let time = by.map(|(until, least)| (until - self.position).max(least) / rate);
                 output.start(&line, Lane::Video, time)?;
             }
         }
@@ -266,8 +268,8 @@ mod tests {
     fn a_video_line_has_the_time_the_video_leaves_it_when_it_starts() {
         let (mut queue, mut out) = (Queue::default(), Fake::default());
         queue.clock(10.0, 2.0);
-        queue.say_by("phim một", 16.0);
-        queue.say_by("phim hai", 20.0);
+        queue.say_by("phim một", 16.0, 0.0);
+        queue.say_by("phim hai", 20.0, 0.0);
         queue.step(&mut out).unwrap();
         // The video has gone on meanwhile.
         queue.clock(18.0, 1.0);
@@ -277,6 +279,19 @@ mod tests {
         out.ends();
         queue.step(&mut out).unwrap();
         assert_eq!(out.times, [Some(3.0), Some(2.0), None]);
+    }
+
+    #[test]
+    fn a_video_line_has_at_least_the_time_asked_for() {
+        let (mut queue, mut out) = (Queue::default(), Fake::default());
+        queue.clock(14.0, 2.0);
+        // Landed in: 2 seconds of the video are left of it, of 6 in all.
+        queue.say_by("phim một", 16.0, 6.0);
+        queue.step(&mut out).unwrap();
+        out.ends();
+        queue.say_by("phim hai", 30.0, 6.0);
+        queue.step(&mut out).unwrap();
+        assert_eq!(out.times, [Some(3.0), Some(8.0)]);
     }
 
     #[test]

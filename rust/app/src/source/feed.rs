@@ -13,6 +13,9 @@ use crate::{
 /// A change of position beyond these is the user moving about in the video, not playing it.
 const BACK: f64 = 1.0;
 const AHEAD: f64 = 5.0;
+/// Of the sentence moved into, the share of its time that must be left for it to be read: less
+/// is what came before, and reading it would only crowd the next.
+const LEFT: f64 = 1.0 / 3.0;
 
 /// The language the voice reads, and the one the app translates into it.
 const READ: &str = "vi";
@@ -53,6 +56,8 @@ struct Feed {
     position: Option<f64>,
     /// The first sentence not yet said.
     next: usize,
+    /// The sentence the video was moved into: it is read at the pace of the whole of it.
+    landed: Option<usize>,
     /// The voice was told to wait for the video.
     held: bool,
     /// Lines that failed are to be asked again.
@@ -223,6 +228,7 @@ impl Feeds {
         feed.serial = self.tracks;
         feed.position = None;
         feed.next = 0;
+        feed.landed = None;
         feed.sent = vec![false; feed.sentences.len()];
         silence()
     }
@@ -268,10 +274,16 @@ impl Feed {
             // Only the sentence of that moment, not all that were passed over.
             orders.push(Order::SilenceVideo);
             let current = |sentence: &Timed| position < sentence.start + sentence.length;
-            self.next = self.sentences[..upto]
-                .iter()
-                .rposition(current)
-                .unwrap_or(upto);
+            let at = self.sentences[..upto].iter().rposition(current);
+            let enough = |&at: &usize| {
+                let (start, until) = (self.sentences[at].start, self.until(at));
+                until - position >= (until - start) * LEFT
+            };
+            self.landed = at.filter(enough);
+            self.next = match at {
+                Some(at) => self.landed.unwrap_or(at + 1),
+                None => upto,
+            };
         }
         // Said after a move too: the order that stopped the last video let the voice go.
         if self.held == playing || (moved && !playing) {
@@ -281,6 +293,14 @@ impl Feed {
         self.position = Some(position);
         orders.extend(self.due());
         orders
+    }
+
+    /// The second by which a sentence is to end: where the next one starts; the last, as long
+    /// as it is shown.
+    fn until(&self, at: usize) -> f64 {
+        let sentence = &self.sentences[at];
+        let shown = sentence.start + sentence.length;
+        self.sentences.get(at + 1).map_or(shown, |next| next.start)
     }
 
     /// The sentences the video has come to, in order, as far as their words are there.
@@ -295,12 +315,10 @@ impl Feed {
             }
             match &self.vietnamese[self.next] {
                 Vietnamese::Said(words) => {
-                    // It has until the next one starts; the last, as long as it is shown.
-                    let until = self
-                        .sentences
-                        .get(self.next + 1)
-                        .map_or(sentence.start + sentence.length, |next| next.start);
-                    orders.push(Order::SayVideo(words.clone(), until));
+                    let until = self.until(self.next);
+                    let whole = self.landed == Some(self.next);
+                    let least = if whole { until - sentence.start } else { 0.0 };
+                    orders.push(Order::SayVideo(words.clone(), until, least));
                 }
                 Vietnamese::Failed => {}
                 Vietnamese::Unasked | Vietnamese::Asked => break,
@@ -497,7 +515,7 @@ mod tests {
         assert!(wanting(&mut feeds, 11.0, false, true).is_empty());
         let mut orders = wanting(&mut feeds, 11.2, true, true);
         orders.retain(|order| matches!(order, Order::SayVideo(..)));
-        assert_eq!(orders, [say("at 10.")]);
+        assert_eq!(orders, [landed("at 10.")]);
     }
 
     /// A sentence of the made-up track: each has until the next one starts.
@@ -509,7 +527,16 @@ mod tests {
             "at 20." => 30.0,
             _ => 33.0,
         };
-        Order::SayVideo(text.into(), until)
+        Order::SayVideo(text.into(), until, 0.0)
+    }
+
+    /// The same sentence when the video was moved into it: it has the time of the whole of it.
+    fn landed(text: &str) -> Order {
+        let Order::SayVideo(text, until, _) = say(text) else {
+            unreachable!("a sentence");
+        };
+        let start: f64 = text[3..text.len() - 1].parse().unwrap();
+        Order::SayVideo(text, until, until - start)
     }
 
     #[test]
@@ -563,13 +590,43 @@ mod tests {
         assert_eq!(at(&mut feeds, 1.5, true), [Order::HoldVideo(false)]);
         assert_eq!(
             at(&mut feeds, 21.0, true),
-            [Order::SilenceVideo, say("at 20.")]
+            [Order::SilenceVideo, landed("at 20.")]
         );
         assert_eq!(at(&mut feeds, 15.0, true), [Order::SilenceVideo], "between");
         // Moved about while paused: what is there is said once it plays.
         assert_eq!(
             at(&mut feeds, 31.0, false),
-            [Order::SilenceVideo, Order::HoldVideo(true), say("at 30.")]
+            [
+                Order::SilenceVideo,
+                Order::HoldVideo(true),
+                landed("at 30.")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_move_to_the_end_of_a_sentence_passes_it_over() {
+        let mut feeds = feeds("vi");
+        at(&mut feeds, 21.0, true);
+        // A quarter of the sentence is left: the next one is not to be crowded for it.
+        assert_eq!(at(&mut feeds, 2.5, true), [Order::SilenceVideo]);
+        assert_eq!(at(&mut feeds, 3.1, true), [say("at 3.")]);
+    }
+
+    #[test]
+    fn a_sentence_landed_in_keeps_its_whole_time_when_translated_late() {
+        let mut feeds = feeds("en");
+        at(&mut feeds, 1.2, true);
+        let lines = asked(&mut feeds);
+        assert_eq!(
+            answered(&mut feeds, &lines[0], "một"),
+            [Order::SayVideo("một".into(), 3.0, 2.0)]
+        );
+        // The next one is come to by playing.
+        at(&mut feeds, 3.5, true);
+        assert_eq!(
+            answered(&mut feeds, &lines[1], "hai"),
+            [Order::SayVideo("hai".into(), 10.0, 0.0)]
         );
     }
 
@@ -659,7 +716,7 @@ mod tests {
         );
         assert_eq!(
             at(&mut feeds, 1.2, true),
-            [Order::SayVideo("một".into(), 3.0)]
+            [Order::SayVideo("một".into(), 3.0, 0.0)]
         );
         at(&mut feeds, 5.0, true);
         at(&mut feeds, 9.0, true);
@@ -671,8 +728,8 @@ mod tests {
         assert_eq!(
             answered(&mut feeds, &lines[1], "hai"),
             [
-                Order::SayVideo("hai".into(), 10.0),
-                Order::SayVideo("ba".into(), 20.0)
+                Order::SayVideo("hai".into(), 10.0, 0.0),
+                Order::SayVideo("ba".into(), 20.0, 0.0)
             ]
         );
     }
@@ -693,7 +750,7 @@ mod tests {
         answered(&mut feeds, &lines[1], "hai");
         assert_eq!(
             feeds.translated(&lines[0].0, None),
-            [Order::SayVideo("hai".into(), 10.0)]
+            [Order::SayVideo("hai".into(), 10.0, 0.0)]
         );
         let told: Vec<String> = said.try_iter().collect();
         assert!(told.last().unwrap().contains(r#""type":"translation""#));

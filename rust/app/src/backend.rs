@@ -872,7 +872,7 @@ mod tests {
             show: false,
         });
         let told: Vec<Order> = orders.try_iter().collect();
-        assert!(told.contains(&Order::SayVideo("Xin chào.".into(), 4.0)));
+        assert!(told.contains(&Order::SayVideo("Xin chào.".into(), 4.0, 2.0)));
         assert!(told.contains(&Order::VideoVolume(0.5)));
         assert!(app.history().is_empty() && app.state().source.is_none());
     }
@@ -917,7 +917,7 @@ mod tests {
         orders.try_iter().count();
         app.translated(&key, &text, Some("Xin chào.".into()));
         let told: Vec<Order> = orders.try_iter().collect();
-        assert_eq!(told, [Order::SayVideo("Xin chào.".into(), 4.0)]);
+        assert_eq!(told, [Order::SayVideo("Xin chào.".into(), 4.0, 2.0)]);
         assert!(app.history().is_empty());
     }
 

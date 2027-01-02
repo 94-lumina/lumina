@@ -74,7 +74,7 @@ fn update_bars(view: &View) -> Vec<Element<'_, Message>> {
         return bars;
     }
     if view.state.updated {
-        let reminder = "Đã cập nhật. Hãy bấm Reload ở tiện ích trong trình duyệt.";
+        let reminder = "Đã cập nhật.";
         bars.push(notice(reminder.into(), None));
     }
     bars.extend(match &view.state.update {
