@@ -74,6 +74,14 @@ impl Session {
         self.store.set_overlay(overlay).map_err(said)
     }
 
+    pub fn translate(&self) -> bool {
+        self.store.translate()
+    }
+
+    pub fn set_translate(&mut self, translate: bool) -> Result<()> {
+        self.store.set_translate(translate).map_err(said)
+    }
+
     /// How the translation speaks with this profile.
     pub fn style(&self) -> String {
         let kept = self.store.style(&self.profile);

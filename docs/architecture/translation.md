@@ -8,9 +8,10 @@ nothing here measures or repairs them. Here the model only has to be given what 
 
 ## What the user gets
 
-- Ticking "Sub dịch" (settings, "Hiện trên game") translates. It can be ticked while the
-  subtitle language is English, and is off at first. "Sub gốc" and "Sub dịch" choose what goes
-  over the game: the original, the translation or both.
+- "Dịch sang tiếng Việt" (settings, "Màn hình") translates. It is there while the subtitle
+  language is English, and is off at first. Switching it on ticks "Bản dịch"; that tick only
+  says whether the translation goes over the game, so it can be unticked to hear it alone.
+  "Sub gốc" and "Bản dịch" choose what goes there.
 - The main window, the popup and the history show the translation under the line.
 - With "Đọc phụ đề thành tiếng" on, the translation is read ([speech](speech.md)).
 - Names and the user's own words are kept as they are (below).

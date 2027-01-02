@@ -8,6 +8,7 @@ The subtitle, and how it was read, shown over the game so that the popup need no
 
 - Checkboxes, one each: original text, translated text ([translation](translation.md)), first read,
   settle time, matching readings. Only the original text is ticked at first. Ticks are kept.
+  Whether English is translated is a switch of its own ([translation](translation.md)).
 - One place for the box, by the scan area, with three alignments: left, **centre** (the
   default), right.
 - It is dragged only while the popup is open, when its frame always shows, empty if need be.

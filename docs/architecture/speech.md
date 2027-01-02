@@ -69,7 +69,8 @@ done to the game itself, and it works on a game that runs as administrator.
 ## Settings
 
 Switch, voice (`vm_adam` at first), speed, volume, the fillers not read and the lowering of the game; kept in `profiles.json` (`speech`), for
-all profiles. The switch is on the reader's screen, all of them in the settings.
+all profiles. The switch and the volume are in the settings under "Màn hình", the switch
+also on the reader's screen; the rest are under "Giọng đọc", which videos use too.
 A video read from the browser has its own switch and volume (`video_volume`), set on the page
 ([sources](sources.md)); the lowering above is for its sound too, which the page does itself.
 

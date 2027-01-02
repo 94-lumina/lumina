@@ -12,7 +12,7 @@ use crate::{
     entry::Entry,
     model::{Listed, Picture, Snapshot, Update},
     style,
-    view::{format::tests::sample, Message, Screen, View},
+    view::{format::tests::sample, Message, Screen, Tab, View},
 };
 
 fn game() -> Listed {
@@ -43,6 +43,20 @@ fn settings() -> View {
     View {
         screen: Screen::Settings,
         ..reader()
+    }
+}
+
+fn voice_tab() -> View {
+    View {
+        tab: Tab::Voice,
+        ..settings()
+    }
+}
+
+fn app_tab() -> View {
+    View {
+        tab: Tab::App,
+        ..settings()
     }
 }
 
@@ -138,15 +152,25 @@ fn both_windows_lead_to_the_settings_which_hold_what_is_seldom_changed() {
 }
 
 #[test]
-fn the_settings_offer_the_language_and_the_threads() {
+fn the_settings_are_in_three_tabs() {
     let view = settings();
+    for (label, tab) in [
+        ("Màn hình", Tab::Screen),
+        ("Giọng đọc", Tab::Voice),
+        ("Ứng dụng", Tab::App),
+    ] {
+        assert!(says(&clicked(&view, label), &Message::Tab(tab)), "{label}");
+    }
+    assert!(says(&clicked(&view, "Quay lại"), &Message::Back));
     let english = Message::Language(Language::English);
     let vietnamese = Message::Language(Language::Vietnamese);
     assert!(says(&clicked(&view, "Tiếng Anh"), &english));
     assert!(says(&clicked(&view, "Tiếng Việt"), &vietnamese));
+    assert!(!has(&view, "1 luồng") && !has(&view, "Tốc độ"));
+    let view = app_tab();
     assert!(says(&clicked(&view, "1 luồng"), &Message::Threads(1)));
     assert!(says(&clicked(&view, "2 luồng"), &Message::Threads(2)));
-    assert!(says(&clicked(&view, "Quay lại"), &Message::Back));
+    assert!(!has(&view, "Tiếng Việt"));
 }
 
 #[test]
@@ -164,21 +188,21 @@ fn each_box_of_the_overlay_says_its_change_in_both_windows() {
                 },
             ),
             (
-                "Đọc đầu",
+                "Lần đọc đầu",
                 Overlay {
                     first_read: true,
                     ..usual
                 },
             ),
             (
-                "Chốt",
+                "Lúc chốt",
                 Overlay {
                     settle: true,
                     ..usual
                 },
             ),
             (
-                "Khớp",
+                "Số lần khớp",
                 Overlay {
                     matching: true,
                     ..usual
@@ -203,23 +227,28 @@ fn each_box_of_the_overlay_says_its_change_in_both_windows() {
             let said = clicked(&view, label);
             assert!(says(&said, &Message::Overlay(wanted)), "{label}: {said:?}");
         }
-        let translated = Message::Overlay(Overlay {
+        // Nothing to show until translating is asked for.
+        assert!(clicked(&view, "Bản dịch").is_empty());
+        view.state.translate = true;
+        let shown = Message::Overlay(Overlay {
             translated: true,
             ..usual
         });
-        assert!(says(&clicked(&view, "Sub dịch"), &translated));
+        assert!(says(&clicked(&view, "Bản dịch"), &shown));
         // Vietnamese subtitles are not translated.
         view.state.language = Language::Vietnamese;
-        assert!(clicked(&view, "Sub dịch").is_empty());
+        assert!(clicked(&view, "Bản dịch").is_empty());
     }
 }
 
 #[test]
-fn the_settings_of_the_game_come_with_its_profile() {
+fn translating_has_its_own_switch_for_english_and_brings_its_choices() {
+    const SWITCH: &str = "Dịch sang tiếng Việt";
     let mut view = settings();
-    assert!(has(&view, "Theo game") && has(&view, "Chung"));
-    assert!(says(&clicked(&view, NEW), &Message::NewProfile));
-    // Of English subtitles: how their translation speaks and what it leaves as it is.
+    assert!(says(&clicked(&view, SWITCH), &Message::Translate(true)));
+    assert!(!has(&view, "Xưng hô") && !has(&view, "Từ không dịch"));
+    view.state.translate = true;
+    assert!(says(&clicked(&view, SWITCH), &Message::Translate(false)));
     assert!(has(&view, "Xưng hô"));
     view.state.names.add("Mirel");
     assert!(says(&clicked(&view, "Danh sách (1)"), &Message::ShowNames));
@@ -228,20 +257,39 @@ fn the_settings_of_the_game_come_with_its_profile() {
     let said = clicked(&view, "Từ không dịch");
     assert!(says(&said, &Message::Names(off)));
     view.state.language = Language::Vietnamese;
-    assert!(!has(&view, "Xưng hô") && !has(&view, "Từ không dịch"));
+    for gone in [SWITCH, "Xưng hô", "Từ không dịch"] {
+        assert!(!has(&view, gone), "{gone}");
+    }
+}
+
+#[test]
+fn the_profile_is_chosen_in_the_screens_tab() {
+    let mut view = settings();
+    assert!(says(&clicked(&view, NEW), &Message::NewProfile));
     view.state.profile = "Crown".into();
     view.asking = true;
     assert!(has(&view, "Vùng, xưng hô và từ không dịch của nó sẽ mất."));
 }
 
 #[test]
-fn reading_is_offered_while_translating_and_with_it_the_fillers() {
+fn reading_the_screen_is_offered_while_translating_with_its_volume() {
     let mut view = settings();
     assert!(!has(&view, "Đọc phụ đề thành tiếng"));
-    view.state.overlay.translated = true;
+    view.state.translate = true;
     assert!(has(&view, "Đọc phụ đề thành tiếng"));
-    assert!(!has(&view, "Bỏ từ đệm"), "nothing is read");
+    assert!(!has(&view, "Âm lượng"), "nothing is read");
     view.state.speech.on = true;
+    assert!(has(&view, "Âm lượng"));
+}
+
+#[test]
+fn the_voice_is_chosen_whether_or_not_the_screen_is_read() {
+    // Videos are read by it too.
+    let mut view = voice_tab();
+    assert!(!view.state.speech.on);
+    for shown in ["Giọng", "Tốc độ", "Bỏ từ đệm"] {
+        assert!(has(&view, shown), "{shown}");
+    }
     let mut kept = view.state.speech.clone();
     kept.skip_fillers = false;
     assert!(says(&clicked(&view, "Bỏ từ đệm"), &Message::Speech(kept)));
@@ -310,7 +358,7 @@ fn the_fillers_are_removed_added_and_reset() {
 #[test]
 fn the_reader_shows_the_translation_under_the_line_while_translating() {
     let mut view = reader();
-    view.state.overlay.translated = true;
+    view.state.translate = true;
     view.entries = vec![sample(|e| {
         e.done = false;
         e.translation = Some("Cây cầu cũ".into());
@@ -334,17 +382,17 @@ fn reading_aloud_is_switched_on_both_screens_and_only_for_vietnamese() {
             &clicked(&view, SWITCH),
             &Message::Speech(Speech::default())
         ));
-        // How it is read is chosen in the settings.
+        // Its volume is beside it in the settings, the rest in the voice's tab.
         let chosen_there = view.screen == Screen::Settings;
-        assert_eq!(has(&view, "Tốc độ") && has(&view, "Âm lượng"), chosen_there);
+        view.state.speech.on = true;
+        assert_eq!(has(&view, "Âm lượng"), chosen_there);
+        assert!(!has(&view, "Tốc độ"));
     }
 }
 
 #[test]
 fn a_voice_shows_its_speed_and_goes_back_to_its_usual_one() {
-    let mut view = settings();
-    view.state.language = Language::Vietnamese;
-    view.state.speech.on = true;
+    let mut view = voice_tab();
     view.state.speech.voice = "vm_duc_tri".into();
     assert!(has(&view, "1.3x"));
     // Nothing to go back to.
@@ -360,9 +408,7 @@ fn a_voice_shows_its_speed_and_goes_back_to_its_usual_one() {
 
 #[test]
 fn the_speed_slider_says_it_moves_and_then_that_it_is_let_go() {
-    let mut view_of = settings();
-    view_of.state.language = Language::Vietnamese;
-    view_of.state.speech.on = true;
+    let view_of = voice_tab();
     let mut screen = shown(&view_of);
     let label = screen.find("Tốc độ").unwrap().bounds();
     // The slider lies to the right of its name.
@@ -602,7 +648,13 @@ fn pictures_of_the_screens() {
     chosen.state.speech.on = true;
     chosen.state.speech.duck = true;
     chosen.state.speech.voice = "vf_kim_thanh".into();
+    let voiced = View {
+        tab: Tab::Voice,
+        state: chosen.state.clone(),
+        ..settings()
+    };
     let translate = |view: &mut View| {
+        view.state.translate = true;
         view.state.overlay.translated = true;
         view.state.style = "epic".into();
         for entry in &mut view.entries {
@@ -649,6 +701,8 @@ fn pictures_of_the_screens() {
         ("settings", &chosen),
         ("reader-translated", &translated),
         ("settings-translating", &styled),
+        ("settings-voice", &voiced),
+        ("settings-app", &app_tab()),
         ("areas", &named),
         ("areas-naming", &naming),
         ("areas-asking", &asking),
@@ -667,12 +721,12 @@ fn pictures_of_the_screens() {
     let mut done = with_update(reader(), Update::Installing(40));
     done.state.updated = true;
     // The version is at the foot of the settings: a window tall enough to show it.
-    let versions = with_update(settings(), Update::Available("0.2.0".into()));
+    let versions = with_update(app_tab(), Update::Available("0.2.0".into()));
     for (name, view_of, height) in [
         ("update-offered", &offered, 620.0),
         ("update-failed", &failed, 620.0),
         ("update-reminder-and-progress", &done, 620.0),
-        ("update-settings", &versions, 1150.0),
+        ("update-settings", &versions, 620.0),
     ] {
         let _ = std::fs::remove_file(folder.join(format!("{name}-tiny-skia.png")));
         let size = Size::new(440.0, height);
@@ -913,7 +967,7 @@ fn the_main_window_tells_how_an_update_goes() {
     // A look that failed is told where it was asked for.
     let unasked = with_update(reader(), Update::CheckFailed("no network".into()));
     assert!(!has(&unasked, "Không kiểm tra được. no network"));
-    let asked = with_update(settings(), Update::CheckFailed("no network".into()));
+    let asked = with_update(app_tab(), Update::CheckFailed("no network".into()));
     assert!(has(&asked, "Không kiểm tra được. no network"));
 }
 
@@ -927,12 +981,12 @@ fn the_reminder_after_an_update_stays_beside_an_offer() {
 
 #[test]
 fn the_settings_tell_the_version_and_ask_for_a_newer_one() {
-    let shown = with_update(settings(), Update::Latest);
+    let shown = with_update(app_tab(), Update::Latest);
     let version = format!("Lumina {}", env!("CARGO_PKG_VERSION"));
     assert!(has(&shown, &version));
     assert!(has(&shown, "Đang dùng bản mới nhất."));
     // At the foot of a long screen: found, which a click out of sight is not.
     assert!(has(&shown, "Kiểm tra cập nhật"));
     assert!(has(&shown, "Tự kiểm tra khi mở"));
-    assert!(!has(&settings(), "Kiểm tra cập nhật"), "not a package can");
+    assert!(!has(&app_tab(), "Kiểm tra cập nhật"), "not a package can");
 }

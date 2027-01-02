@@ -56,7 +56,7 @@ impl App {
 
     /// English subtitles are being translated.
     pub(crate) fn translating(&self) -> bool {
-        self.shared.language() == Language::English && self.lock().session.overlay().translated
+        self.shared.language() == Language::English && self.lock().session.translate()
     }
 
     /// Hands a subtitle to the translation's thread.

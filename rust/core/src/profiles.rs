@@ -96,7 +96,7 @@ impl Default for Speech {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Overlay {
     pub text: bool,
-    /// The Vietnamese of English subtitles: ticked, they are translated.
+    /// The Vietnamese of English subtitles, while they are translated.
     pub translated: bool,
     pub first_read: bool,
     pub settle: bool,
@@ -138,7 +138,7 @@ pub struct Profiles {
     path: PathBuf,
     default_region: Region,
     /// The file as read: "profiles", "videos" (the Python app's), "programs", "bubbles",
-    /// "threads", "language", "overlay", "overlays", "speech", "styles", "names", "lowered",
+    /// "threads", "language", "translate", "overlay", "overlays", "speech", "styles", "names", "lowered",
     /// "check_updates" and "beta_updates".
     file: Map<String, Value>,
     set_aside: Option<PathBuf>,
@@ -164,6 +164,10 @@ impl Profiles {
             },
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(file_error(path, error)),
+        }
+        // Earlier versions translated as long as the translation was shown.
+        if !store.file.contains_key("translate") && store.overlay().translated {
+            store.file.insert("translate".into(), json!(true));
         }
         Ok(store)
     }
@@ -303,6 +307,17 @@ impl Profiles {
 
     pub fn set_language(&mut self, language: Language) -> Result<()> {
         self.file.insert("language".into(), json!(language.code()));
+        self.write()
+    }
+
+    /// Whether English subtitles are translated.
+    pub fn translate(&self) -> bool {
+        let kept = self.file.get("translate").and_then(Value::as_bool);
+        kept.unwrap_or(false)
+    }
+
+    pub fn set_translate(&mut self, translate: bool) -> Result<()> {
+        self.file.insert("translate".into(), json!(translate));
         self.write()
     }
 
@@ -759,6 +774,34 @@ mod tests {
             store.set_overlay(chosen).unwrap();
             assert_eq!(open(&path).overlay(), chosen);
         }
+    }
+
+    #[test]
+    fn translating_is_asked_for_apart_from_showing_the_translation() {
+        let path = scratch("translate");
+        let mut store = open(&path);
+        assert!(!store.translate());
+        store.set_translate(true).unwrap();
+        assert!(open(&path).translate());
+        store.set_translate(false).unwrap();
+        assert!(!open(&path).translate());
+    }
+
+    #[test]
+    fn a_translation_ticked_by_an_earlier_version_is_still_translated() {
+        let path = scratch("translate-earlier");
+        fs::write(
+            &path,
+            r#"{"profiles": {}, "videos": {}, "overlay": {"translated": true}}"#,
+        )
+        .unwrap();
+        let mut store = open(&path);
+        assert!(store.translate());
+        // No longer shown, it is still translated.
+        let mut overlay = store.overlay();
+        overlay.translated = false;
+        store.set_overlay(overlay).unwrap();
+        assert!(open(&path).translate());
     }
 
     #[test]

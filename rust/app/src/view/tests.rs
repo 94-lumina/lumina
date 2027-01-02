@@ -88,6 +88,11 @@ impl Backend for Fake {
         self.calls.push(format!("pause {paused}"));
         self.state.paused = paused;
     }
+    fn set_translate(&mut self, translate: bool) -> Result<(), String> {
+        self.calls.push(format!("translate {translate}"));
+        self.state.translate = translate;
+        Ok(())
+    }
     fn set_overlay(&mut self, overlay: Overlay) -> Result<(), String> {
         self.calls.push(format!("overlay text {}", overlay.text));
         self.state.overlay = overlay;
@@ -561,4 +566,19 @@ fn turning_the_trial_releases_on_or_off_looks_again_at_once() {
     // What was offered before the change may no longer be what is on offer.
     assert_eq!(fake.calls, ["beta true", "check", "beta false", "check"]);
     assert!(!view.state.beta_updates);
+}
+
+#[test]
+fn translating_is_switched_and_the_tab_is_kept_over_a_list() {
+    let mut app = Fake::new();
+    let mut view = View::new(false, &app);
+    view.update(Message::ShowSettings, &mut app);
+    assert_eq!(view.tab, Tab::Screen);
+    view.update(Message::Translate(true), &mut app);
+    assert!(view.state.translate);
+    assert_eq!(app.calls, ["translate true"]);
+    view.update(Message::Tab(Tab::Voice), &mut app);
+    view.update(Message::ShowFillers, &mut app);
+    view.update(Message::Back, &mut app);
+    assert_eq!((view.screen, view.tab), (Screen::Settings, Tab::Voice));
 }

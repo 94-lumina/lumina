@@ -53,6 +53,8 @@ pub struct Snapshot {
     pub language: Language,
     /// Each model reads with this many.
     pub threads: usize,
+    /// English subtitles are to be translated.
+    pub translate: bool,
     /// What the subtitle over the game shows.
     pub overlay: Overlay,
     pub speech: Speech,
@@ -87,7 +89,7 @@ impl Snapshot {
 
     /// English subtitles are translated.
     pub fn translating(&self) -> bool {
-        self.language == Language::English && self.overlay.translated
+        self.language == Language::English && self.translate
     }
 
     /// There are Vietnamese lines, which the voice can read.

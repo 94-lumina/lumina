@@ -1,5 +1,6 @@
 //! The texts made of what was measured and of the state.
 
+use lumina_core::language::Language;
 use lumina_core::profiles::Overlay;
 use std::collections::BTreeMap;
 
@@ -131,9 +132,18 @@ pub fn ticked(overlay: &Overlay) -> bool {
     overlay.text || overlay.translated || overlay.first_read || overlay.settle || overlay.matching
 }
 
+/// The ticks as they count: there is no translation of English to show unless it is made.
+pub fn shown(state: &Snapshot) -> Overlay {
+    let untranslated = state.language == Language::English && !state.translate;
+    Overlay {
+        translated: state.overlay.translated && !untranslated,
+        ..state.overlay
+    }
+}
+
 /// What goes over the game: (subtitle, small line) for each area that has something.
 pub fn over_game(state: &Snapshot, entries: &[Entry]) -> Vec<(String, String)> {
-    let chosen = state.overlay;
+    let chosen = shown(state);
     if !ticked(&chosen) {
         return Vec::new();
     }
@@ -216,6 +226,7 @@ pub(crate) mod tests {
     fn translating(text: bool, language: Language) -> Snapshot {
         Snapshot {
             language,
+            translate: true,
             overlay: Overlay {
                 text,
                 translated: true,
@@ -238,6 +249,22 @@ pub(crate) mod tests {
         // Vietnamese subtitles are not translated: the ticked translation shows them as read.
         assert_eq!(shown(translating(false, Language::Vietnamese)), "Hi.");
         assert_eq!(shown(translating(true, Language::Vietnamese)), "Hi.");
+    }
+
+    #[test]
+    fn without_translating_the_ticked_translation_of_english_shows_nothing() {
+        let entries = [sample(|e| {
+            e.done = false;
+            e.translation = Some("Chào.".into());
+        })];
+        let state = Snapshot {
+            translate: false,
+            ..translating(false, Language::English)
+        };
+        assert!(over_game(&state, &entries).is_empty());
+        assert!(!crate::view::format::ticked(&crate::view::format::shown(
+            &state
+        )));
     }
 
     #[test]

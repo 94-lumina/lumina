@@ -91,9 +91,13 @@ has a button that copies its text.
 
 - **Reader:** the window to read, going into the game, the switch for reading aloud, the
   subtitle on screen and the history. Only what is used while playing.
-- **Settings** (the gear, in both windows), in two parts. By game: the profile and, for
-  English subtitles, the speaking style and the words not translated. For all: the game's language, what the
-  subtitle over the game shows, voice, its speed, volume and fillers, reading threads.
+- **Settings** (the gear, in both windows), in three tabs, by what they act on (2027-01-02):
+  - **Màn hình**, reading a window of the screen: the profile, the language of its subtitles,
+    for English the switch for translating with the speaking style and the words not
+    translated, reading aloud with its volume, and the subtitle over the window.
+  - **Giọng đọc**, for the window and videos alike, so shown whatever else is set: the voice,
+    its speed, the fillers and the lowering of the other sound.
+  - **Ứng dụng**: reading threads, the version and updates.
 - **Words not translated** and **fillers:** a list each, opened from the settings; back leads there.
 - **Areas:** in the main window the picture takes the room left, in its own shape, and
   nothing scrolls. In the popup they are drawn on the game (below).

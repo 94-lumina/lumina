@@ -21,7 +21,7 @@ use crate::{
     model::Update,
     style,
     updates::VERSION,
-    view::{Message, View},
+    view::{Message, Tab, View},
 };
 
 const THREADS_NOTE: &str = "2 luồng đọc nhanh hơn; 1 luồng dùng CPU thấp hơn lúc đọc.";
@@ -30,32 +30,78 @@ const SAME_SPEED: f32 = 0.01;
 const NAME_WIDTH: f32 = 70.0;
 
 pub fn view(view: &View) -> Element<'_, Message> {
-    let mut all = column![
+    let tab = |tab: Tab, label| choice(label, tab == view.tab, Message::Tab(tab));
+    let head = column![
         row![back(), text("Cài đặt").size(16)]
             .spacing(8)
             .align_y(Center),
-        group("Theo game"),
-        of_the_game(view),
-        group("Chung"),
-        section("Phụ đề của game", languages(view.state.language)),
-        section(
-            "Hiện trên game",
-            over_game(view.state.overlay, view.state.language),
-        ),
+        row![
+            tab(Tab::Screen, "Màn hình"),
+            tab(Tab::Voice, "Giọng đọc"),
+            tab(Tab::App, "Ứng dụng"),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12);
+    let shown = match view.tab {
+        Tab::Screen => of_the_screen(view),
+        Tab::Voice => of_the_voice(view),
+        Tab::App => of_the_app(view),
+    };
+    let all = column![head, scrollable(shown).width(Fill).height(Fill)]
+        .spacing(16)
+        .padding(10)
+        .height(Fill);
+    asked(view, all.into())
+}
+
+/// Reading subtitles off a window: the profile, what is done with a line, and what is shown.
+fn of_the_screen(view: &View) -> Element<'_, Message> {
+    let state = &view.state;
+    let mut all = column![
+        section("Profile", profiles(view)),
+        section("Phụ đề cần đọc", languages(state.language)),
+    ]
+    .spacing(16);
+    // Only English is translated.
+    if state.language == Language::English {
+        all = all.push(translation(view));
+    }
+    if state.reads_aloud() {
+        let shown = view.sliding.as_ref().unwrap_or(&state.speech);
+        let mut aloud = column![read_aloud(shown)].spacing(8);
+        if shown.on {
+            aloud = aloud.push(volume(shown));
+        }
+        all = all.push(aloud);
+    }
+    let over = over_game(state.overlay, state.translating());
+    all.push(section("Khung phụ đề trên cửa sổ", over)).into()
+}
+
+/// The voice and how it reads: the window's subtitles and videos alike.
+fn of_the_voice(view: &View) -> Element<'_, Message> {
+    let shown = view.sliding.as_ref().unwrap_or(&view.state.speech);
+    column![
+        note("Dùng cho cả phụ đề trên màn hình và video YouTube."),
+        voice(shown),
+        note("Đọc video: bật và chỉnh âm lượng bằng nút Lu trên video."),
     ]
     .spacing(16)
-    .padding(10);
-    if view.state.reads_aloud() {
-        let shown = view.sliding.as_ref().unwrap_or(&view.state.speech);
-        all = all.push(section("Đọc thành tiếng", reading_aloud(shown)));
-    }
-    let note = text(THREADS_NOTE).size(style::SMALL).color(style::MUTED);
-    let cpu = column![threads(view.state.threads), note].spacing(8);
-    all = all.push(section("CPU khi đọc", cpu.into()));
+    .into()
+}
+
+fn of_the_app(view: &View) -> Element<'_, Message> {
+    let threads = column![threads(view.state.threads), note(THREADS_NOTE)].spacing(8);
+    let mut all = column![section("CPU khi đọc màn hình", threads.into())].spacing(16);
     if view.state.can_update {
         all = all.push(section("Phiên bản", version(view)));
     }
-    asked(view, scrollable(all).width(Fill).height(Fill).into())
+    all.into()
+}
+
+fn note<'a>(said: &'a str) -> Element<'a, Message> {
+    text(said).size(style::SMALL).color(style::MUTED).into()
 }
 
 /// The app's own version and the way to a newer one.
@@ -95,43 +141,6 @@ fn version(view: &View) -> Element<'_, Message> {
         .size(style::SMALL)
         .color(style::MUTED);
     all.push(on_start).push(beta).push(warned).into()
-}
-
-/// A heading over the settings that belong together.
-fn group<'a>(name: &'a str) -> Element<'a, Message> {
-    let line = container(iced::widget::space())
-        .width(Fill)
-        .height(1)
-        .style(style::divider);
-    row![text(name).size(16), line]
-        .spacing(8)
-        .align_y(Center)
-        .into()
-}
-
-/// What each profile has its own of.
-fn of_the_game(view: &View) -> Element<'_, Message> {
-    let mut all = column![profiles(view)].spacing(8);
-    // Only English is translated.
-    if view.state.language != Language::English {
-        return all.into();
-    }
-    let names = &view.state.names;
-    let keep = checkbox(names.keep)
-        .label("Từ không dịch")
-        .on_toggle(move |keep| {
-            Message::Names(Names {
-                keep,
-                ..names.clone()
-            })
-        });
-    let list = format!("Danh sách ({})", names.known.len());
-    all = all.push(translation(&view.state.style)).push(beside(
-        keep.into(),
-        list,
-        Message::ShowNames,
-    ));
-    all.into()
 }
 
 /// A switch, and the button that opens its list.
@@ -182,38 +191,40 @@ fn threads<'a>(chosen: usize) -> Element<'a, Message> {
 }
 
 /// What the subtitle over the game shows, and how it is aligned.
-fn over_game<'a>(chosen: Overlay, language: Language) -> Element<'a, Message> {
+fn over_game<'a>(chosen: Overlay, translating: bool) -> Element<'a, Message> {
     let tick = |ticked: bool, label: &'a str, change: fn(Overlay, bool) -> Overlay| {
         checkbox(ticked)
             .label(label)
             .on_toggle(move |on| Message::Overlay(change(chosen, on)))
     };
-    let boxes = row![
+    let shown = row![
         tick(chosen.text, "Sub gốc", |was, text| Overlay {
             text,
             ..was
         }),
-        // Only English is translated; ticked, it translates.
-        checkbox(chosen.translated)
-            .label("Sub dịch")
-            .on_toggle_maybe(
-                (language == Language::English).then_some(move |translated| {
-                    Message::Overlay(Overlay {
-                        translated,
-                        ..chosen
-                    })
+        checkbox(chosen.translated && translating)
+            .label("Bản dịch")
+            .on_toggle_maybe(translating.then_some(move |translated| {
+                Message::Overlay(Overlay {
+                    translated,
+                    ..chosen
                 })
-            ),
-        tick(chosen.first_read, "Đọc đầu", |was, first_read| {
-            Overlay { first_read, ..was }
-        }),
-        tick(chosen.settle, "Chốt", |was, settle| Overlay {
+            })),
+    ]
+    .spacing(12)
+    .wrap();
+    let checked = row![
+        tick(
+            chosen.first_read,
+            "Lần đọc đầu",
+            |was, first_read| { Overlay { first_read, ..was } }
+        ),
+        tick(chosen.settle, "Lúc chốt", |was, settle| Overlay {
             settle,
             ..was
         }),
-        tick(chosen.matching, "Khớp", |was, matching| Overlay {
-            matching,
-            ..was
+        tick(chosen.matching, "Số lần khớp", |was, matching| {
+            Overlay { matching, ..was }
         }),
     ]
     .spacing(12)
@@ -228,7 +239,9 @@ fn over_game<'a>(chosen: Overlay, language: Language) -> Element<'a, Message> {
         align(Align::Right, "Canh phải"),
     ]
     .spacing(8);
-    column![aligns, boxes].spacing(8).into()
+    column![shown, aligns, note("Thông số kiểm tra"), checked]
+        .spacing(8)
+        .into()
 }
 
 /// A speaking style as the list names it: the model's name, and who calls whom what.
@@ -255,7 +268,32 @@ const STYLE_LABELS: [&str; 7] = [
     "Người trẻ nói với nam lớn tuổi · em / anh",
 ];
 
-fn translation<'a>(chosen: &str) -> Element<'a, Message> {
+/// The switch for translating, and while it is on, how.
+fn translation(view: &View) -> Element<'_, Message> {
+    let switch = checkbox(view.state.translate)
+        .label("Dịch sang tiếng Việt")
+        .on_toggle(Message::Translate);
+    let mut all = column![switch].spacing(8);
+    if !view.state.translate {
+        return all.into();
+    }
+    let names = &view.state.names;
+    let keep = checkbox(names.keep)
+        .label("Từ không dịch")
+        .on_toggle(move |keep| {
+            Message::Names(Names {
+                keep,
+                ..names.clone()
+            })
+        });
+    let list = format!("Danh sách ({})", names.known.len());
+    all = all
+        .push(style_of(&view.state.style))
+        .push(beside(keep.into(), list, Message::ShowNames));
+    all.into()
+}
+
+fn style_of<'a>(chosen: &str) -> Element<'a, Message> {
     let styles: Vec<Style> = lumina_translate::STYLES
         .into_iter()
         .zip(STYLE_LABELS)
@@ -306,12 +344,25 @@ const VOICES: [Voice; 4] = [
     },
 ];
 
-/// Whether subtitles are read aloud, and while they are, how.
-fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
-    let mut all = column![read_aloud(chosen)].spacing(8);
-    if !chosen.on {
-        return all.into();
-    }
+/// How loud the window's subtitles are read; a video has its own, on its page.
+fn volume(chosen: &Speech) -> Element<'_, Message> {
+    let volume = slider(0.0..=1.0, chosen.volume, move |volume| {
+        Message::SlidingSpeech(Speech {
+            volume,
+            ..chosen.clone()
+        })
+    })
+    .step(0.1_f32)
+    .on_release(Message::SlidSpeech);
+    // Kept as the sliders of the voice are.
+    let volume = mouse_area(volume).on_exit(Message::SlidSpeech);
+    row![text("Âm lượng").width(NAME_WIDTH), volume]
+        .spacing(8)
+        .align_y(Center)
+        .into()
+}
+
+fn voice(chosen: &Speech) -> Element<'_, Message> {
     let named = VOICES.into_iter().find(|voice| voice.name == chosen.voice);
     let voice = pick_list(VOICES, named, move |voice: Voice| {
         Message::Speech(Speech {
@@ -346,21 +397,12 @@ fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
     });
     let reset = control(text(format!("Mặc định {usual:.1}x")), reset);
 
-    let volume = slider(0.0..=1.0, chosen.volume, move |volume| {
-        Message::SlidingSpeech(Speech {
-            volume,
-            ..chosen.clone()
-        })
-    })
-    .step(0.1_f32)
-    .on_release(Message::SlidSpeech);
-
     // Kept when let go. The arrow keys and the wheel change a slider without that, so also when
     // the pointer leaves it, which they need it over.
     let speeds = mouse_area(speeds).on_exit(Message::SlidSpeech);
-    let volume = mouse_area(volume).on_exit(Message::SlidSpeech);
     let named = |name| text(name).width(NAME_WIDTH);
-    all = all
+    let mut all = column![]
+        .spacing(8)
         .push(row![named("Giọng"), voice].spacing(8).align_y(Center))
         .push(
             row![
@@ -371,8 +413,7 @@ fn reading_aloud(chosen: &Speech) -> Element<'_, Message> {
             ]
             .spacing(8)
             .align_y(Center),
-        )
-        .push(row![named("Âm lượng"), volume].spacing(8).align_y(Center));
+        );
     let skip = checkbox(chosen.skip_fillers)
         .label("Bỏ từ đệm")
         .on_toggle(move |skip_fillers| {

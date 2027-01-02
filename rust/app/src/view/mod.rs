@@ -30,6 +30,7 @@ pub trait Backend {
     fn set_areas(&mut self, areas: Areas) -> Result<(), String>;
     fn set_threads(&mut self, threads: usize) -> Result<(), String>;
     fn set_language(&mut self, language: Language) -> Result<(), String>;
+    fn set_translate(&mut self, translate: bool) -> Result<(), String>;
     fn set_overlay(&mut self, overlay: Overlay) -> Result<(), String>;
     fn set_speech(&mut self, speech: Speech) -> Result<(), String>;
     /// How the translation speaks, kept with the profile.
@@ -74,7 +75,10 @@ pub enum Message {
     Pause(bool),
     Threads(usize),
     Language(Language),
+    Translate(bool),
     Overlay(Overlay),
+    /// Of the settings.
+    Tab(Tab),
     Speech(Speech),
     Style(String),
     Names(Names),
@@ -133,11 +137,24 @@ pub enum Screen {
     Fillers,
 }
 
+/// The parts of the settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    /// Reading subtitles off a window of the screen.
+    #[default]
+    Screen,
+    /// The voice, which reads videos too.
+    Voice,
+    App,
+}
+
 #[derive(Default)]
 pub struct View {
     /// Shown over the game, opened from the bubble.
     pub popup: bool,
     pub screen: Screen,
+    /// Of the settings; kept while another screen is shown.
+    pub tab: Tab,
     pub state: Snapshot,
     pub windows: Vec<Listed>,
     /// The list of windows is open.
@@ -235,6 +252,13 @@ impl View {
                 self.state = backend.state();
             }
             Message::EnterGame => return Some(Effect::EnterGame),
+            Message::Translate(translate) => {
+                self.change(backend, |app| app.set_translate(translate));
+            }
+            Message::Tab(tab) => {
+                self.tab = tab;
+                self.naming = None;
+            }
             Message::Overlay(overlay) => {
                 self.change(backend, |app| app.set_overlay(overlay));
             }

@@ -180,6 +180,7 @@ impl App {
         let state = Snapshot {
             paused: self.shared.paused(),
             language: self.shared.language(),
+            translate: inner.session.translate(),
             overlay,
             ..Snapshot::default()
         };
@@ -189,7 +190,7 @@ impl App {
             .collect();
         let area = inner.session.areas().iter().flatten().next().copied();
         Subtitle {
-            on: format::ticked(&overlay),
+            on: format::ticked(&format::shown(&state)),
             blocks,
             align: match overlay.align {
                 Align::Left => subtitle::Align::Left,
@@ -378,6 +379,7 @@ impl Backend for Arc<App> {
                 .and_then(Source::window)
                 .is_some_and(|window| inner.display.full_screen(window.id)),
             paused: self.shared.paused(),
+            translate: inner.session.translate(),
             overlay: inner.session.overlay(),
             speech: inner.session.speech(),
             style: inner.session.style(),
@@ -461,8 +463,25 @@ impl Backend for Arc<App> {
     }
 
     fn set_overlay(&mut self, overlay: Overlay) -> Result<()> {
-        let was = self.translating();
         self.lock().session.set_overlay(overlay)?;
+        self.tell(Signal::Changed);
+        Ok(())
+    }
+
+    fn set_translate(&mut self, translate: bool) -> Result<()> {
+        let was = self.translating();
+        {
+            let mut inner = self.lock();
+            inner.session.set_translate(translate)?;
+            // Asked for, it is shown too; it can be unticked to be heard alone.
+            if translate {
+                let overlay = inner.session.overlay();
+                inner.session.set_overlay(Overlay {
+                    translated: true,
+                    ..overlay
+                })?;
+            }
+        }
         let is = self.translating();
         if is && !was {
             // What is on screen is translated at once, not only what comes next.
@@ -696,10 +715,8 @@ mod tests {
         app.heard(said(false, "The old bridge"));
         assert!(asked().is_empty(), "translating is asked for");
 
-        let mut overlay = app.state().overlay;
-        overlay.translated = true;
         app.set_style("epic").unwrap();
-        app.set_overlay(overlay).unwrap();
+        app.set_translate(true).unwrap();
         // The line on screen is translated at once.
         assert_eq!(asked(), ["epic:The old bridge"]);
         app.set_speech(Speech {
@@ -729,12 +746,29 @@ mod tests {
     }
 
     #[test]
+    fn translating_shows_the_translation_until_unticked_and_goes_on_without() {
+        let folder = folder("listened");
+        let (mut app, _told, _orders, requests) = app_with_threads(&folder);
+        app.set_translate(true).unwrap();
+        assert!(app.state().translate && app.state().overlay.translated);
+        let mut overlay = app.state().overlay;
+        overlay.translated = false;
+        app.set_overlay(overlay).unwrap();
+        requests.try_iter().count();
+        app.heard(News::Subtitle {
+            entry: Box::new(sample(|e| e.done = false)),
+            done: false,
+        });
+        assert!(matches!(requests.try_recv(), Ok(Request::Line { .. })));
+        app.set_translate(false).unwrap();
+        assert!(!app.state().translate);
+    }
+
+    #[test]
     fn a_line_that_could_not_be_translated_keeps_its_original_and_is_not_read() {
         let folder = folder("untranslated");
         let (mut app, _told, orders, _requests) = app_with_threads(&folder);
-        let mut overlay = app.state().overlay;
-        overlay.translated = true;
-        app.set_overlay(overlay).unwrap();
+        app.set_translate(true).unwrap();
         app.set_speech(Speech {
             on: true,
             ..Speech::default()
@@ -756,9 +790,7 @@ mod tests {
     fn the_result_file_has_the_translation_of_each_line() {
         let folder = folder("logged");
         let (mut app, _told, _orders, _requests) = app_with_threads(&folder);
-        let mut overlay = app.state().overlay;
-        overlay.translated = true;
-        app.set_overlay(overlay).unwrap();
+        app.set_translate(true).unwrap();
         let said = |done| News::Subtitle {
             entry: Box::new(sample(|e| e.done = done)),
             done,
@@ -779,9 +811,7 @@ mod tests {
     fn names_are_kept_at_once_and_learned_from_what_is_recorded() {
         let folder = folder("names");
         let (mut app, mut told, _orders, requests) = app_with_threads(&folder);
-        let mut overlay = app.state().overlay;
-        overlay.translated = true;
-        app.set_overlay(overlay).unwrap();
+        app.set_translate(true).unwrap();
         let said = |done, text: &str| News::Subtitle {
             entry: Box::new(sample(|e| {
                 e.done = done;

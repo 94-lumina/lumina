@@ -67,7 +67,7 @@ video is never paused or its speed changed.
 ## English lines
 
 When there is no Vietnamese, the app translates the English with the game's translation model
-([translation](translation.md)), whether or not "Sub dịch" is ticked.
+([translation](translation.md)), whether or not the screen's subtitles are translated.
 
 - A few sentences ahead of the video, not the whole track: the game's lines share the thread.
 - Neutral speaking style and no words kept untranslated: the profile's are the game's.
