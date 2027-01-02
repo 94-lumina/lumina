@@ -13,8 +13,8 @@ an iced interface. English subtitles can be translated into Vietnamese
 - At each start the app asks GitHub for a newer version and offers it; nothing is fetched
   unasked, and the look can be switched off in the settings.
 - From a clone, first get the models: `python fetch_models.py`. Then `scripts\run-dev.bat` runs
-  the app, `scripts\build-dist.bat` builds the package into `dist\`, and `scripts\clean-target.bat`
-  removes the build output.
+  the app (R in its terminal rebuilds and restarts it), `scripts\build-dist.bat` builds the
+  package into `dist\`, and `scripts\clean-target.bat` removes the build output.
 - Develop, test, package: [docs/ops/setup.md](docs/ops/setup.md).
 - How it works: [docs/README.md](docs/README.md).
 

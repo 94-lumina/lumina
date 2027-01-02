@@ -22,7 +22,7 @@ Shortcuts in `scripts\`, to double-click or run from anywhere:
 
 | Script | Does |
 |---|---|
-| `run-dev.bat` | builds and runs the app from the sources |
+| `run-dev.bat` | builds and runs the app from the sources; R rebuilds and restarts it, Q quits |
 | `build-dist.bat` | builds `dist\Lumina` and `dist\Lumina.zip` (see Package) |
 | `clean-target.bat` | `cargo clean`, keeping the development run's `data\` |
 
