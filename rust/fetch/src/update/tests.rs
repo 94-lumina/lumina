@@ -90,15 +90,15 @@ fn the_highest_release_above_the_apps_own_is_taken() {
         ("v0.10.0", false, false, Some("bb")),
         ("v0.2.0", false, false, Some("cc")),
     ]);
-    let found = newest(&all, "0.2.0").unwrap().unwrap();
+    let found = newest(&all, "0.2.0", false).unwrap().unwrap();
     assert_eq!(
         (found.version.as_str(), found.sha256.as_str(), found.size),
         ("0.10.0", "bb", 7)
     );
     assert_eq!(found.address, "https://example.invalid/v0.10.0/Lumina.zip");
     assert_eq!(found.page, "https://example.invalid/v0.10.0");
-    assert!(newest(&all, "0.10.0").unwrap().is_none());
-    assert!(newest(&all, "1.0.0").unwrap().is_none());
+    assert!(newest(&all, "0.10.0", false).unwrap().is_none());
+    assert!(newest(&all, "1.0.0", false).unwrap().is_none());
 }
 
 #[test]
@@ -111,8 +111,27 @@ fn drafts_previews_other_tags_and_ones_without_a_sum_are_passed_over() {
         ("v0.8.0", false, false, None),
         ("v0.2.0", false, false, Some("bb")),
     ]);
-    assert_eq!(newest(&all, "0.1.0").unwrap().unwrap().version, "0.2.0");
-    assert!(newest("not json", "0.1.0").is_err());
+    assert_eq!(
+        newest(&all, "0.1.0", false).unwrap().unwrap().version,
+        "0.2.0"
+    );
+    assert!(newest("not json", "0.1.0", false).is_err());
+}
+
+#[test]
+fn pre_releases_are_offered_only_to_those_who_try_them() {
+    let all = listed(&[
+        ("v0.4.0", true, true, Some("aa")),
+        ("v0.3.0", false, true, Some("cc")),
+        ("v0.2.0", false, false, Some("bb")),
+    ]);
+    let offered = |own, previews| {
+        let found = newest(&all, own, previews).unwrap();
+        found.map(|release| release.version)
+    };
+    assert_eq!(offered("0.1.0", false).as_deref(), Some("0.2.0"));
+    assert_eq!(offered("0.1.0", true).as_deref(), Some("0.3.0"));
+    assert_eq!(offered("0.3.0", true), None, "a draft is nobody's");
 }
 
 #[test]
@@ -122,7 +141,7 @@ fn the_releases_are_asked_of_the_address_given() {
         "releases",
         listed(&[("v0.2.0", false, false, Some("aa"))]).as_bytes(),
     );
-    let found = check(&format!("{}/releases", server.address), "0.1.0").unwrap();
+    let found = check(&format!("{}/releases", server.address), "0.1.0", false).unwrap();
     assert_eq!(found.unwrap().version, "0.2.0");
 }
 

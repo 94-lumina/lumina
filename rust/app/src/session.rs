@@ -154,6 +154,14 @@ impl Session {
         self.store.check_updates()
     }
 
+    pub fn beta_updates(&self) -> bool {
+        self.store.beta_updates()
+    }
+
+    pub fn set_beta_updates(&mut self, beta: bool) -> Result<()> {
+        self.store.set_beta_updates(beta).map_err(said)
+    }
+
     pub fn set_check_updates(&mut self, check: bool) -> Result<()> {
         self.store.set_check_updates(check).map_err(said)
     }

@@ -64,8 +64,9 @@ impl App {
             self.show_update(Update::Checking);
         }
         let app = self.clone();
+        let previews = self.lock().session.beta_updates();
         thread::spawn(move || {
-            let found = update::check(RELEASES, VERSION).map_err(|error| {
+            let found = update::check(RELEASES, VERSION, previews).map_err(|error| {
                 log::write(&app.log, &format!("updates: {error}"));
                 said(error.reason)
             });

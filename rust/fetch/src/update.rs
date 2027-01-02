@@ -63,15 +63,16 @@ fn version(text: &str) -> Option<[u64; 3]> {
     parts.try_into().ok()
 }
 
-/// The highest release above `own` that can be checked, from GitHub's list of releases. Drafts,
-/// pre-releases and releases of anything else than the app, as of models, are passed over.
-pub fn newest(json: &str, own: &str) -> Result<Option<Release>, Failed> {
+/// The highest release above `own` that can be checked, from GitHub's list of releases. Drafts
+/// and releases of anything else than the app, as of models, are passed over; so are
+/// pre-releases, unless `previews` are asked for.
+pub fn newest(json: &str, own: &str, previews: bool) -> Result<Option<Release>, Failed> {
     let published: Vec<Published> =
         serde_json::from_str(json).map_err(|error| Failed::new(Reason::Disk, error))?;
     let own = version(own);
     Ok(published
         .into_iter()
-        .filter(|release| !release.draft && !release.prerelease)
+        .filter(|release| !release.draft && (previews || !release.prerelease))
         .filter_map(|release| {
             let text = release.tag_name.strip_prefix('v')?.to_string();
             let number = version(&text).filter(|number| Some(*number) > own)?;
@@ -91,7 +92,7 @@ pub fn newest(json: &str, own: &str) -> Result<Option<Release>, Failed> {
 }
 
 /// Asks `api` for the releases.
-pub fn check(api: &str, own: &str) -> Result<Option<Release>, Failed> {
+pub fn check(api: &str, own: &str, previews: bool) -> Result<Option<Release>, Failed> {
     let failed = |error: ureq::Error| Failed::new(Reason::Disk, error);
     let json = agent(api)
         .get(api)
@@ -101,7 +102,7 @@ pub fn check(api: &str, own: &str) -> Result<Option<Release>, Failed> {
         .body_mut()
         .read_to_string()
         .map_err(failed)?;
-    newest(&json, own)
+    newest(&json, own, previews)
 }
 
 /// Whether files can be made in the app's folder.

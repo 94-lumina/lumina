@@ -48,3 +48,11 @@ history). Nothing here binds the owner: a new request overrides it.
 - 2027-01-02: the app and the extension are not asked to be of one version; the app names what
   it can do. A store updates the extension in its own time. Agreed by the owner
   ([sources](architecture/sources.md)).
+- 2027-01-02: releases are built by GitHub from the tag, not on a developer's computer, and
+  start as pre-releases: the owner tries the zip before the app offers it. Proposed by the
+  assistant, agreed by the owner ([setup](ops/setup.md)).
+- 2027-01-02: a release is tried through a switch in the settings that takes pre-releases,
+  under a plain `X.Y.Z`: a suffix like `-rc1` would mean building again for the real release,
+  and the extension's manifest takes none. A number whose pre-release was faulty is skipped.
+  The switch is shown, not hidden in the file, so that others can help to try.
+  Proposed by the assistant, agreed by the owner ([downloads](architecture/downloads.md)).

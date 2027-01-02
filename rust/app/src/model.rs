@@ -67,6 +67,8 @@ pub struct Snapshot {
     /// This start is the first of a newer version.
     pub updated: bool,
     pub check_on_start: bool,
+    /// Pre-releases are offered as updates too.
+    pub beta_updates: bool,
     /// Only a package can be brought up to date.
     pub can_update: bool,
     /// The last thing that went wrong, for the user.

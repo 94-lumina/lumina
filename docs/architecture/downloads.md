@@ -56,6 +56,10 @@ updates installed without being asked.
 - On start, once, in the background: ask GitHub for this repository's releases. Take the
   highest `vX.Y.Z` above the app's own, not a draft or pre-release. `models-v*` are passed
   over. A failure says nothing.
+- A trial channel: with "Nhận cả bản thử nghiệm" on (off by default; `beta_updates` in
+  `data\profiles.json`), pre-releases are offered too, so that a release and the update to it
+  are tried before everyone gets them. Turning it on or off looks again at once. Off does not
+  go back to an older version: only a higher one is ever offered.
 - The main screen then shows "Có bản X.Y.Z" and "Cập nhật". Nothing is fetched until pressed.
 - Settings: the version, "Kiểm tra cập nhật", and a switch for the check on start (on).
 - `Lumina.zip` is fetched and checked against the SHA-256 GitHub gives for the asset; without
@@ -93,7 +97,7 @@ Against a server on this computer:
 
 - A file of a wrong sum or cut short is not kept; the next try fetches it.
 - Present files are not fetched again; a changed sum fetches that file only.
-- The version chosen: higher ones only; drafts, pre-releases and `models-v*` passed over.
+- The version chosen: higher ones only; drafts, `models-v*`, and pre-releases unless asked for, passed over.
 - A zip of a wrong sum, without a sum, or with a path outside is refused, nothing changed.
 - A replacement that fails halfway leaves the old app whole.
 - `models.json` names every file the app looks for.

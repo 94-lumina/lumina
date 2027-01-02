@@ -88,7 +88,13 @@ fn version(view: &View) -> Element<'_, Message> {
     let on_start = checkbox(view.state.check_on_start)
         .label("Tự kiểm tra khi mở")
         .on_toggle(Message::CheckOnStart);
-    all.push(on_start).into()
+    let beta = checkbox(view.state.beta_updates)
+        .label("Nhận cả bản thử nghiệm")
+        .on_toggle(Message::BetaUpdates);
+    let warned = text("Bản thử có thể lỗi. Khi bị lỗi cần tự cài lại bản cũ.")
+        .size(style::SMALL)
+        .color(style::MUTED);
+    all.push(on_start).push(beta).push(warned).into()
 }
 
 /// A heading over the settings that belong together.

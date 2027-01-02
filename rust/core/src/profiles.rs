@@ -138,7 +138,8 @@ pub struct Profiles {
     path: PathBuf,
     default_region: Region,
     /// The file as read: "profiles", "videos" (the Python app's), "programs", "bubbles",
-    /// "threads", "language", "overlay", "overlays", "speech", "styles", "names", "lowered" and "check_updates".
+    /// "threads", "language", "overlay", "overlays", "speech", "styles", "names", "lowered",
+    /// "check_updates" and "beta_updates".
     file: Map<String, Value>,
     set_aside: Option<PathBuf>,
 }
@@ -323,6 +324,17 @@ impl Profiles {
     pub fn check_updates(&self) -> bool {
         let kept = self.file.get("check_updates").and_then(Value::as_bool);
         kept.unwrap_or(true)
+    }
+
+    /// Whether pre-releases are taken as updates too, to try a release before it is everyone's.
+    pub fn beta_updates(&self) -> bool {
+        let kept = self.file.get("beta_updates").and_then(Value::as_bool);
+        kept.unwrap_or(false)
+    }
+
+    pub fn set_beta_updates(&mut self, beta: bool) -> Result<()> {
+        self.file.insert("beta_updates".into(), json!(beta));
+        self.write()
     }
 
     pub fn set_check_updates(&mut self, check: bool) -> Result<()> {
@@ -905,5 +917,21 @@ mod tests {
         assert!(store.check_updates());
         store.set_check_updates(false).unwrap();
         assert!(!open(&path).check_updates());
+    }
+
+    #[test]
+    fn pre_releases_are_taken_only_by_one_who_asked_for_them() {
+        let path = scratch("beta");
+        assert!(!open(&path).beta_updates());
+        // The two sections a file must have not to be taken for a damaged one.
+        let written = r#"{"profiles": {}, "videos": {}, "beta_updates": true}"#;
+        fs::write(&path, written).unwrap();
+        let mut store = open(&path);
+        assert!(store.beta_updates());
+        // The app's own writing keeps the line.
+        store.set_check_updates(false).unwrap();
+        assert!(open(&path).beta_updates());
+        store.set_beta_updates(false).unwrap();
+        assert!(!open(&path).beta_updates());
     }
 }

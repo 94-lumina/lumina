@@ -1,6 +1,7 @@
 """Build the Rust app as a folder that runs on a computer without Python or Rust.
 
 Usage: .venv\\Scripts\\python.exe build_package.py [folder to build into, default dist]
+       .venv\\Scripts\\python.exe build_package.py --check-tag vX.Y.Z
 
 Result: <folder>\\Lumina (copy it as one) and <folder>\\Lumina.zip.
 """
@@ -11,6 +12,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -289,7 +291,22 @@ def pack(folder):
     return archive
 
 
+def tag_faults(tag, root=ROOT):
+    """Why a release must not be built under `tag`: the app takes its updates by the version."""
+    cargo_file = tomllib.loads((root / "rust" / "Cargo.toml").read_text(encoding="utf-8"))
+    manifest = json.loads((root / "browser-extension" / "manifest.json").read_text(encoding="utf-8"))
+    versions = (("rust/Cargo.toml", cargo_file["workspace"]["package"]["version"]),
+                ("browser-extension/manifest.json", manifest["version"]))
+    return [f"{name} says {version}, the tag is {tag}"
+            for name, version in versions if tag != f"v{version}"]
+
+
 def main():
+    if sys.argv[1:2] == ["--check-tag"]:
+        faults_found = tag_faults(sys.argv[2])
+        if faults_found:
+            sys.exit("not released:\n  " + "\n  ".join(faults_found))
+        return
     out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist"
     build()
     exe = TARGET / "release" / "lumina.exe"

@@ -190,3 +190,18 @@ def test_the_notice_leaves_out_what_only_the_tests_build():
 def test_every_crate_without_a_licence_file_has_a_text():
     for title, texts in build_package.parts():
         assert texts or title.startswith("Microsoft"), title
+
+
+def test_a_release_tag_must_name_the_version_of_the_app_and_of_the_extension(tmp_path):
+    (tmp_path / "rust").mkdir()
+    (tmp_path / "browser-extension").mkdir()
+    (tmp_path / "rust" / "Cargo.toml").write_text(
+        '[workspace.dependencies]\npng = { version = "0.18" }\n[workspace.package]\nversion = "1.2.3"\n')
+    manifest = tmp_path / "browser-extension" / "manifest.json"
+    manifest.write_text('{"manifest_version": 3, "version": "1.2.3"}')
+    assert build_package.tag_faults("v1.2.3", tmp_path) == []
+    for tag in ("v1.2.4", "1.2.3", "v1.2.3-rc1"):
+        assert len(build_package.tag_faults(tag, tmp_path)) == 2, tag
+    manifest.write_text('{"manifest_version": 3, "version": "1.2.2"}')
+    faults = build_package.tag_faults("v1.2.3", tmp_path)
+    assert len(faults) == 1 and "manifest.json" in faults[0] and "1.2.2" in faults[0]

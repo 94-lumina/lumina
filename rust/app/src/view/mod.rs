@@ -43,6 +43,7 @@ pub trait Backend {
     /// Looks for a newer version, because the user asked.
     fn check_updates(&mut self);
     fn set_check_on_start(&mut self, check: bool) -> Result<(), String>;
+    fn set_beta_updates(&mut self, beta: bool) -> Result<(), String>;
     fn install_update(&mut self);
 }
 
@@ -117,6 +118,7 @@ pub enum Message {
     Quit,
     CheckUpdates,
     CheckOnStart(bool),
+    BetaUpdates(bool),
     /// Fetch the newer version and take it.
     Update,
 }
@@ -323,6 +325,11 @@ impl View {
             Message::OpenMain => return Some(Effect::OpenMain),
             Message::Quit => return Some(Effect::Quit),
             Message::CheckUpdates => {
+                backend.check_updates();
+                self.state = backend.state();
+            }
+            Message::BetaUpdates(beta) => {
+                self.change(backend, |app| app.set_beta_updates(beta));
                 backend.check_updates();
                 self.state = backend.state();
             }

@@ -42,6 +42,12 @@ impl Backend for Fake {
         self.state.update = crate::model::Update::Checking;
     }
 
+    fn set_beta_updates(&mut self, beta: bool) -> Result<(), String> {
+        self.calls.push(format!("beta {beta}"));
+        self.state.beta_updates = beta;
+        Ok(())
+    }
+
     fn set_check_on_start(&mut self, check: bool) -> Result<(), String> {
         self.calls.push(format!("check on start {check}"));
         self.state.check_on_start = check;
@@ -541,4 +547,18 @@ fn what_is_asked_about_updates_reaches_the_app() {
     assert_eq!(fake.calls, ["check", "check on start false", "install"]);
     assert_eq!(view.state.update, crate::model::Update::Checking);
     assert!(!view.state.check_on_start);
+}
+
+#[test]
+fn turning_the_trial_releases_on_or_off_looks_again_at_once() {
+    let mut fake = Fake::new();
+    let mut view = View::new(false, &fake);
+    run(
+        &mut view,
+        &mut fake,
+        [Message::BetaUpdates(true), Message::BetaUpdates(false)],
+    );
+    // What was offered before the change may no longer be what is on offer.
+    assert_eq!(fake.calls, ["beta true", "check", "beta false", "check"]);
+    assert!(!view.state.beta_updates);
 }

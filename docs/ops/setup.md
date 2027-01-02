@@ -80,12 +80,26 @@ Every description has this shape; only the "Changes" sentence differs:
 
 ## Release the app
 
-Only when the owner asks. The app takes a release as an update by these:
+Only when the owner asks. `.github/workflows/release.yml` builds the release on GitHub, from
+the tagged commit: it checks the tag against the versions, runs the quick tests and lints,
+builds the package and makes a **pre-release** with `Lumina.zip`. The app passes a
+pre-release over, so nobody is offered it yet.
 
-1. Raise the version in `rust/Cargo.toml` and `browser-extension/manifest.json`; commit.
-2. Build the package from that commit.
-3. The tag is `vX.Y.Z`, the asset is `dist/Lumina.zip` under that name. Neither a draft nor a
-   pre-release; mark it as the latest release. GitHub records the asset's SHA-256 itself.
+1. Raise the version in `rust/Cargo.toml` and `browser-extension/manifest.json`
+   (`rust/Cargo.lock` follows at the next build); commit and push.
+2. Push the tag `vX.Y.Z`. Watch the run under the repository's Actions.
+3. Try it. A new installation: unpack the pre-release's zip. The update to it: in an app
+   already installed, turn on "Nhận cả bản thử nghiệm" in the settings; it is then offered the
+   pre-release, as is everyone else who has it on.
+4. If it is good, edit the release: untick pre-release and mark it as the latest. That is the
+   file that was tried; nothing is built again. GitHub records the asset's SHA-256 itself.
+
+A faulty pre-release is not rebuilt under its number: fix it and release the next one, or
+those who tried it are never offered the repaired app.
+
+The workflow can also be run by hand from the Actions page: it builds and keeps the zip with
+the run, and releases nothing. Its actions are pinned by commit, and only the job that makes
+the release, which runs none of the built code, may write to the repository.
 
 ## Try the capture on a window
 

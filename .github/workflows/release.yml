@@ -1,0 +1,98 @@
+# Builds the package from a tag vX.Y.Z and makes a pre-release of it; the owner tries it and
+# marks it as the latest release. Run by hand, it only builds: nothing is released.
+# See docs/ops/setup.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Stops at the first program that fails, which pwsh does not do by itself.
+    shell: bash
+
+env:
+  RUST_TOOLCHAIN: "1.99.1"
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check that the tag names the version
+        if: github.ref_type == 'tag'
+        run: python build_package.py --check-tag "$GITHUB_REF_NAME"
+
+      # .venv, where rust/.cargo/config.toml and the tests look for it.
+      - name: Set up Python
+        run: |
+          python -m venv .venv
+          .venv/Scripts/python.exe -m pip install -r requirements.txt
+          cygpath -w "$PWD/.venv/Lib/site-packages/openvino/libs" >> "$GITHUB_PATH"
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Fetch the models
+        run: .venv/Scripts/python.exe fetch_models.py
+
+      - name: Check the format and lints
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked -p lumina-app --features packaged -- -D warnings
+
+      - name: Test the Rust code
+        working-directory: rust
+        run: cargo test --locked --workspace
+
+      - name: Test the browser extension
+        run: node --test "browser-extension/tests/*.test.js"
+
+      - name: Test the Python code
+        run: .venv/Scripts/python.exe -m pytest
+
+      - name: Build the package
+        run: .venv/Scripts/python.exe build_package.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Lumina
+          path: dist/Lumina.zip
+          if-no-files-found: error
+
+  # Apart, so that nothing the build runs holds a token that can write to the repository:
+  # the app updates itself from these releases.
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Lumina
+
+      - name: Make the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" Lumina.zip
+          --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false
+          --title "Lumina $GITHUB_REF_NAME" --generate-notes

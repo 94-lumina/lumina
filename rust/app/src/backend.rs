@@ -351,6 +351,12 @@ impl Backend for Arc<App> {
         self.look_for_update(true);
     }
 
+    fn set_beta_updates(&mut self, beta: bool) -> Result<()> {
+        self.lock().session.set_beta_updates(beta)?;
+        self.tell(Signal::Changed);
+        Ok(())
+    }
+
     fn set_check_on_start(&mut self, check: bool) -> Result<()> {
         self.lock().session.set_check_updates(check)?;
         self.tell(Signal::Changed);
@@ -384,6 +390,7 @@ impl Backend for Arc<App> {
             update: self.update_state(),
             updated: self.was_updated(),
             check_on_start: inner.session.check_updates(),
+            beta_updates: inner.session.beta_updates(),
             can_update: cfg!(feature = "packaged"),
             error: inner.error.clone(),
         }
@@ -1034,5 +1041,8 @@ mod tests {
         assert!(app.state().check_on_start);
         app.set_check_on_start(false).unwrap();
         assert!(!app.state().check_on_start);
+        assert!(!app.state().beta_updates);
+        app.set_beta_updates(true).unwrap();
+        assert!(app.state().beta_updates);
     }
 }
